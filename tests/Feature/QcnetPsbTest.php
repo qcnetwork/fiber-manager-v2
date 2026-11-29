@@ -45,7 +45,15 @@ class QcnetPsbTest extends TestCase
         $svc->registrations();
 
         Http::assertSentCount(3);
-        Http::assertSent(fn (Request $r) => ! str_ends_with($r->url(), '/psb/registrations') || $r->hasHeader('Authorization', 'Bearer t1'));
+        $auth = [];
+        Http::assertSent(function (Request $r) use (&$auth) {
+            if (str_ends_with($r->url(), '/psb/registrations')) {
+                $auth[] = $r->header('Authorization')[0] ?? null;
+            }
+
+            return true;
+        });
+        $this->assertSame(['Bearer t1', 'Bearer t1'], $auth);
     }
 
     public function test_401_triggers_one_relogin_then_retry()
@@ -81,6 +89,7 @@ class QcnetPsbTest extends TestCase
         } catch (QcnetPsbException $e) {
             $this->assertFalse($e->uncertain);
         }
+        Http::assertSentCount(4); // login, 401, re-login, 401
     }
 
     public function test_register_5xx_is_uncertain()
@@ -111,9 +120,13 @@ class QcnetPsbTest extends TestCase
 
     public function test_register_connection_error_is_uncertain()
     {
+        $calls = 0;
         Http::fake([
             '*/psb/login' => $this->login(),
-            '*/psb/register' => fn () => throw new ConnectionException('timeout'),
+            '*/psb/register' => function () use (&$calls) {
+                $calls++;
+                throw new ConnectionException('timeout');
+            },
         ]);
 
         try {
@@ -122,6 +135,7 @@ class QcnetPsbTest extends TestCase
         } catch (QcnetPsbException $e) {
             $this->assertTrue($e->uncertain);
         }
+        $this->assertSame(1, $calls);
     }
 
     public function test_register_sends_multipart_with_photo()
