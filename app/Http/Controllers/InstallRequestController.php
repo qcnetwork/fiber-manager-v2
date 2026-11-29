@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\QcnetPsbException;
 use App\Http\Requests\StoreInstallRequest;
 use App\Models\InstallRequest;
+use App\Models\User;
 use App\Services\QcnetPsb;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,11 +16,57 @@ use Inertia\Response;
 
 class InstallRequestController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, QcnetPsb $psb): Response
     {
-        // ponytail: stub, replaced by the history page task.
+        $user = $request->user();
+        $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'user_id' => ['nullable', 'integer'],
+        ]);
+        if (! $user->isAdministrator()) {
+            unset($filters['user_id']);
+        }
+
+        $requests = InstallRequest::query()
+            ->visibleTo($user)
+            ->when($filters['q'] ?? null, fn ($q, $s) => $q->where(fn ($q) => $q->where('name', 'like', "%{$s}%")->orWhere('phone_wa', 'like', "%{$s}%")))
+            ->when($filters['user_id'] ?? null, fn ($q, $id) => $q->where('user_id', $id))
+            ->latest('id')
+            ->paginate(20)
+            ->withQueryString();
+
+        $syncError = null;
+        if ($requests->isNotEmpty()) {
+            try {
+                $remote = collect($psb->registrations())
+                    ->filter(fn ($r) => is_numeric($r['id'] ?? null))
+                    ->keyBy(fn ($r) => (int) $r['id']);
+                foreach ($requests as $row) {
+                    if ($r = $remote->get($row->qcnet_id)) {
+                        $row->fill([
+                            'status' => $r['status'] ?? $row->status,
+                            'status_note' => $r['status_note'] ?? null,
+                            'status_updated_at' => $r['status_updated_at'] ?? null,
+                        ]);
+                        if ($row->isDirty()) {
+                            $row->save();
+                        }
+                    }
+                }
+            } catch (QcnetPsbException) {
+                $syncError = 'Status terbaru dari QCNet belum bisa diambil, menampilkan data terakhir.';
+            }
+        }
+
         return Inertia::render('InstallRequests', [
-            'requests' => InstallRequest::where('user_id', $request->user()->id)->latest('id')->paginate(20),
+            'requests' => $requests->through(fn (InstallRequest $r) => [
+                ...$r->only('id', 'qcnet_id', 'name', 'phone_wa', 'package_name', 'address', 'status', 'status_note', 'status_updated_at', 'submitted_by_name'),
+                'created_at' => $r->created_at->toIso8601String(),
+            ]),
+            'filters' => (object) $filters,
+            'users' => $user->isAdministrator() ? User::orderBy('name')->get(['id', 'name']) : [],
+            'showSubmitter' => $user->isAdministrator(),
+            'syncError' => $syncError,
         ]);
     }
 
@@ -139,9 +186,10 @@ class InstallRequestController extends Controller
 
         $name = mb_strtolower(trim($name));
         foreach ($recent as $row) {
-            if ($this->digits((string) ($row['phone_wa'] ?? '')) === $phoneDigits
+            if (is_numeric($row['id'] ?? null)
+                && $this->digits((string) ($row['phone_wa'] ?? '')) === $phoneDigits
                 && mb_strtolower(trim((string) ($row['name'] ?? ''))) === $name
-                && ! InstallRequest::where('qcnet_id', $row['id'] ?? 0)->exists()) {
+                && ! InstallRequest::where('qcnet_id', $row['id'])->exists()) {
                 return (int) $row['id'];
             }
         }
