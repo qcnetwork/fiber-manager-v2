@@ -50,7 +50,7 @@ User memilih A.
 - `app/Services/QcnetPsb.php`: login + cache token di Laravel cache sampai `expires_at` (dikurangi margin); `register()`, `registrations()`, `pricing()` (cache beberapa menit); retry sekali saat `401`. Pesan error QCNet dibaca dari `error` atau `msg`.
 - Migrasi `install_requests`: `user_id` (nullable, `nullOnDelete` — riwayat tetap ada bila akun dihapus), `submitted_by_name` (salinan nama pengirim saat submit), `qcnet_id` (unik), `note`, `name`, `phone_wa`, `address`, `package_name`, `lat`, `lng`, `status` (default `Pending`), `status_note`, `status_updated_at`, timestamps. Foto tidak disimpan lokal.
 - `InstallRequestController`: `index` (riwayat), `create` (form + paket), `store` (validasi, kirim ke QCNet, simpan baris lokal hanya bila sukses).
-- **Hasil tidak pasti** (timeout, koneksi putus, 5xx): jangan retry register. Ambil `/psb/registrations`, cari data dengan `phone_wa` sama (dinormalisasi: hanya digit) dan `created_at` ≤ 10 menit terakhir yang `id`-nya belum ada di tabel lokal. Ketemu = simpan baris lokal dan tampilkan sukses. Tidak ketemu (atau pengecekan juga gagal) = error "Status pengiriman tidak pasti, cek ke helpdesk sebelum kirim ulang". Error 4xx (validasi QCNet) langsung ditampilkan tanpa pengecekan.
+- **Hasil tidak pasti** (timeout, koneksi putus, 5xx): jangan retry register. Ambil `/psb/registrations`, cari di 20 data terbaru yang `phone_wa`-nya sama (dinormalisasi: hanya digit), `name` sama (tanpa beda huruf besar/kecil & spasi tepi), dan `id`-nya belum ada di tabel lokal. (Tidak memakai `created_at`: QCNet menyimpannya sebagai `Y-m-d H:i:s` tanpa zona waktu.) Ketemu = simpan baris lokal dan tampilkan sukses. Tidak ketemu (atau pengecekan juga gagal) = error "Status pengiriman tidak pasti, cek ke helpdesk sebelum kirim ulang". Error 4xx (validasi QCNet) langsung ditampilkan tanpa pengecekan.
 - Double-submit: tombol dinonaktifkan selama kirim; server menolak submit kedua dari user yang sama dengan `phone_wa` sama dalam 60 detik (cache lock).
 - Status disinkron saat halaman riwayat dibuka: ambil `/psb/registrations`, update kolom status baris lokal yang `qcnet_id`-nya cocok. Gagal ambil = tampilkan data lokal + peringatan.
 - Akses: semua role yang sekarang punya menu. Riwayat: user melihat miliknya sendiri; super_admin & helpdesk melihat semua dengan kolom "Didaftarkan oleh".
@@ -77,7 +77,7 @@ User memilih A.
 
 - Tombol coverage tidak muncul bila semua ODP terdekat penuh atau di luar jangkauan.
 - Akun FiberMap dihapus: riwayat tetap ada, "Didaftarkan oleh" pakai `submitted_by_name`.
-- Jendela pencocokan hasil tidak pasti 10 menit; lock double-submit 60 detik.
+- Pencocokan hasil tidak pasti: 20 data terbaru; lock double-submit 60 detik.
 
 ## Sisa untuk builder
 
