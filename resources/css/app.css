@@ -178,3 +178,29 @@
 .core-dot.is-striped {
     background: repeating-linear-gradient(45deg, var(--c) 0 3px, #111827 3px 4px);
 }
+
+/* A fiber drawn as a line in the splice diagrams, in its core color. */
+.fiber-line {
+    display: block;
+    height: 4px;
+    min-width: 1rem;
+    border-radius: 9999px;
+    background: var(--c);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.3);
+}
+.fiber-line.is-striped {
+    background: repeating-linear-gradient(90deg, var(--c) 0 6px, #111827 6px 8px);
+}
+.fiber-line.is-dim {
+    opacity: 0.35;
+}
+.fiber-line.is-broken {
+    background: repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 7px);
+    box-shadow: none;
+}
+.core-dot,
+.fiber-line,
+.print-exact {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+}
