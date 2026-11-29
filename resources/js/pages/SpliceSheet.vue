@@ -1,12 +1,14 @@
 <script setup lang="ts">
+import CorePathDiagram from '@/components/splice/CorePathDiagram.vue';
+import SpliceDiagram from '@/components/splice/SpliceDiagram.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cableTypes, endLabel } from '@/lib/cables';
 import { coreInfo, coreStatuses, endTerminationLabel, terminationLabel } from '@/lib/cores';
 import type { CableType, CoreTrace, TraceTermination } from '@/types';
 import { Head, Link } from '@inertiajs/vue3';
-import { ArrowLeft, Printer } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { ArrowLeft, Network, Printer, Table } from '@lucide/vue';
+import { computed, ref, watch } from 'vue';
 
 type Segment = CoreTrace['segments'][number];
 
@@ -64,6 +66,21 @@ const visibleRows = computed(() => {
 /** Is this splice point the location the sheet is about? */
 const isHere = (kind: string, id: number) => !isCable && kind === props.sheet.kind && id === props.sheet.id;
 
+/** Diagram (default) or the table; remembered per browser. */
+const view = ref<'diagram' | 'table'>('diagram');
+try {
+    if (localStorage.getItem('spliceSheet.view') === 'table') view.value = 'table';
+} catch {
+    /* storage blocked */
+}
+watch(view, (v) => {
+    try {
+        localStorage.setItem('spliceSheet.view', v);
+    } catch {
+        /* storage blocked */
+    }
+});
+
 function printSheet() {
     window.print();
 }
@@ -80,6 +97,26 @@ function printSheet() {
                     <Link href="/map"><ArrowLeft class="size-4" /> Peta</Link>
                 </Button>
                 <Button size="sm" @click="printSheet"><Printer class="size-4" /> Cetak / PDF</Button>
+                <div class="inline-flex rounded-md border p-0.5" role="group" aria-label="Tampilan">
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm"
+                        :class="view === 'diagram' ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
+                        :aria-pressed="view === 'diagram'"
+                        @click="view = 'diagram'"
+                    >
+                        <Network class="size-4" /> Diagram
+                    </button>
+                    <button
+                        type="button"
+                        class="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm"
+                        :class="view === 'table' ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
+                        :aria-pressed="view === 'table'"
+                        @click="view = 'table'"
+                    >
+                        <Table class="size-4" /> Tabel
+                    </button>
+                </div>
                 <Input v-model="query" type="search" placeholder="Cari kabel, core, warna, ODP…" class="h-9 w-64" />
                 <label v-if="isCable" class="flex items-center gap-2 text-sm">
                     <input v-model="onlySpliced" type="checkbox" class="size-4 rounded border-input" /> Hanya core yang disambung
@@ -114,6 +151,14 @@ function printSheet() {
             <p v-if="!rows.length" class="rounded-md border p-4 text-sm text-muted-foreground">
                 {{ isCable ? 'Kabel ini belum punya data core.' : 'Belum ada core yang disambung di titik ini.' }}
             </p>
+
+            <p v-else-if="!visibleRows.length" class="rounded-md border p-4 text-sm text-muted-foreground">Tidak ada baris yang cocok.</p>
+
+            <!-- Diagram -->
+            <template v-else-if="view === 'diagram'">
+                <CorePathDiagram v-if="isCable" :rows="visibleRows" :cable-id="sheet.id" :cable-name="cableName" />
+                <SpliceDiagram v-else :rows="visibleRows" :cables="cables" :cable-name="cableName" />
+            </template>
 
             <!-- Sheet -->
             <div v-else class="overflow-x-auto rounded-md border print:overflow-visible print:rounded-none">
@@ -251,7 +296,18 @@ function printSheet() {
                 </table>
             </div>
 
-            <p class="mt-3 text-xs text-muted-foreground print:mt-2">
+            <p v-if="view === 'diagram' && rows.length" class="mt-3 text-xs text-muted-foreground print:mt-2">
+                <template v-if="isCable">
+                    Tiap baris = satu core dari ujung awal sampai ujung akhir. Garis berwarna = warna core (TIA-598); garis tebal = kabel ini, garis
+                    pudar = kabel lain yang disambung. Kotak putus-putus = titik sambung; garis putus-putus = core rusak.
+                </template>
+                <template v-else>
+                    Tiap kotak = sambungan antara dua kabel (atau kabel ke splitter/port). Garis berubah warna di titik ● sesuai warna core di kedua
+                    sisi; ▮ = core berakhir di splitter/port. Teks di pinggir = ke mana core itu berlanjut. Arahkan kursor ke teks pinggir untuk jalur
+                    lengkap.
+                </template>
+            </p>
+            <p v-else class="mt-3 text-xs text-muted-foreground print:mt-2">
                 Mulai/Ujung = ujung kabel di awal dan akhir jalur core. "—" berarti ujung kabel belum tersambung ke aset. Warna core mengikuti standar
                 TIA-598{{ isCable ? '' : '; titik ini dicetak tebal di kolom jalur' }}.
             </p>
