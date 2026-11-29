@@ -13,7 +13,7 @@ class StoreInstallRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:100'],
-            'phone_wa' => ['required', 'string', 'regex:/^\+?[0-9\s\-]{8,20}$/'],
+            'phone_wa' => ['required', 'string', 'regex:/^\+?[0-9\s\-]{8,20}$/', 'regex:/^(\D*\d){8}/'],
             'address' => ['required', 'string', 'max:500'],
             'package' => ['required', 'string'],
             'custom_mbps' => ['required_if:package,custom', 'nullable', 'integer', 'min:1', 'max:10000'],

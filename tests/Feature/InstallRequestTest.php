@@ -212,7 +212,29 @@ class InstallRequestTest extends TestCase
 
         $this->submit()->assertSessionHasErrors('submit');
 
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/psb/registrations'));
         $this->assertDatabaseCount('install_requests', 0);
+    }
+
+    public function test_uncertain_match_ignores_rows_without_id()
+    {
+        $this->fakeQcnet([
+            '*/psb/register' => Http::response('', 500),
+            '*/psb/registrations' => Http::response([['name' => 'Siti Aminah', 'phone_wa' => '081234567890']]),
+        ]);
+
+        $this->submit()->assertSessionHasErrors('submit');
+
+        $this->assertDatabaseCount('install_requests', 0);
+    }
+
+    public function test_phone_without_digits_rejected()
+    {
+        $this->fakeQcnet();
+
+        $this->submit(['phone_wa' => '--------'])->assertSessionHasErrors('phone_wa');
+
+        $this->assertCount(0, $this->registerRequests());
     }
 
     public function test_client_error_shown_without_lookup()
