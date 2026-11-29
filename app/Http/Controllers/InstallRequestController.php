@@ -10,9 +10,11 @@ use App\Services\QcnetPsb;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class InstallRequestController extends Controller
 {
@@ -144,18 +146,25 @@ class InstallRequestController extends Controller
             }
         }
 
-        InstallRequest::create([
-            'user_id' => $user->id,
-            'submitted_by_name' => $user->name,
-            'qcnet_id' => (int) $qcnetId,
-            'name' => $data['name'],
-            'phone_wa' => $data['phone_wa'],
-            'address' => $data['address'],
-            'package_name' => $packageName,
-            'note' => $note === '' ? null : $note,
-            'lat' => $data['lat'],
-            'lng' => $data['lng'],
-        ]);
+        try {
+            InstallRequest::create([
+                'user_id' => $user->id,
+                'submitted_by_name' => $user->name,
+                'qcnet_id' => (int) $qcnetId,
+                'name' => $data['name'],
+                'phone_wa' => $data['phone_wa'],
+                'address' => $data['address'],
+                'package_name' => $packageName,
+                'note' => $note === '' ? null : $note,
+                'lat' => $data['lat'],
+                'lng' => $data['lng'],
+            ]);
+        } catch (Throwable) {
+            Log::error('install request saved to QCNet but not locally', ['qcnet_id' => (int) $qcnetId, 'user_id' => $user->id]);
+
+            // Lock stays held: it blocks an accidental re-send.
+            return $this->fail("Request #$qcnetId sudah terkirim ke QCNet tetapi gagal disimpan di FiberMap. Jangan kirim ulang, hubungi admin.");
+        }
 
         return to_route('install-requests.index')->with('notice', "Request #$qcnetId terkirim, status Pending");
     }

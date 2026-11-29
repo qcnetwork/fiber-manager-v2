@@ -16,6 +16,10 @@ class QcnetPsb
 {
     private const TOKEN_KEY = 'qcnet_psb.token';
 
+    private const LOGIN_FAILED_KEY = 'qcnet_psb.login_failed';
+
+    private const LOGIN_FAILED_MESSAGE = 'Login ke QCNet gagal, coba lagi beberapa menit lagi.';
+
     public function configured(): bool
     {
         return filled(config('services.qcnet_psb.user')) && filled(config('services.qcnet_psb.pass'));
@@ -36,18 +40,26 @@ class QcnetPsb
     /** @return list<array{id: int, name: string, speed: string, price: int, category: string}> */
     public function pricing(): array
     {
-        return Cache::remember('qcnet_psb.pricing', 600, function () {
-            $response = $this->send(fn () => $this->http()->get('/public/pricing'));
-            $this->ensureOk($response);
+        if ($cached = Cache::get('qcnet_psb.pricing')) {
+            return $cached;
+        }
 
-            return collect($response->json() ?? [])->map(fn ($p) => [
-                'id' => (int) $p['id'],
-                'name' => (string) $p['name'],
-                'speed' => (string) ($p['speed'] ?? ''),
-                'price' => (int) $p['price'],
-                'category' => (string) ($p['category'] ?? ''),
-            ])->all();
-        });
+        $response = $this->send(fn () => $this->http()->get('/public/pricing'));
+        $this->ensureOk($response);
+
+        $list = collect($response->json() ?? [])->map(fn ($p) => [
+            'id' => (int) $p['id'],
+            'name' => (string) $p['name'],
+            'speed' => (string) ($p['speed'] ?? ''),
+            'price' => (int) $p['price'],
+            'category' => (string) ($p['category'] ?? ''),
+        ])->all();
+
+        if ($list !== []) { // never pin an empty result for 10 minutes
+            Cache::put('qcnet_psb.pricing', $list, 600);
+        }
+
+        return $list;
     }
 
     /** @return array<string, mixed> `data` of the response (contains `id`). */
@@ -74,6 +86,7 @@ class QcnetPsb
     {
         return Http::baseUrl(rtrim(config('services.qcnet_psb.base_url'), '/'))
             ->withOptions(['verify' => CaBundle::getSystemCaRootBundlePath()])
+            ->connectTimeout(5)
             ->timeout(20)
             ->acceptJson();
     }
@@ -104,19 +117,23 @@ class QcnetPsb
             return $token;
         }
 
+        // QCNet locks out after 10 logins / 15 min / IP: back off after a failure.
+        if (Cache::has(self::LOGIN_FAILED_KEY)) {
+            throw new QcnetPsbException(self::LOGIN_FAILED_MESSAGE);
+        }
+
         $response = $this->send(fn () => $this->http()->post('/psb/login', [
             'username' => config('services.qcnet_psb.user'),
             'password' => config('services.qcnet_psb.pass'),
         ]));
 
         if (! $response->successful() || ! $response->json('token')) {
-            throw new QcnetPsbException('Login ke QCNet gagal (HTTP '.$response->status().').', false, $response->status());
+            Cache::put(self::LOGIN_FAILED_KEY, true, 300);
+            throw new QcnetPsbException(self::LOGIN_FAILED_MESSAGE, false, $response->status());
         }
 
         $ttl = (int) $response->json('expires_at') - time() - 300;
-        if ($ttl > 0) {
-            Cache::put(self::TOKEN_KEY, $response->json('token'), $ttl);
-        }
+        Cache::put(self::TOKEN_KEY, $response->json('token'), $ttl > 0 ? $ttl : 3600);
 
         return $response->json('token');
     }

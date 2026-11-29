@@ -158,7 +158,13 @@ function review() {
 }
 
 function send() {
-    form.post(route('install-requests.store'), {
+    form.transform((data) => {
+        if (data.package === 'custom') return data;
+        const rest: Record<string, unknown> = { ...data };
+        delete rest.custom_mbps;
+        delete rest.custom_price;
+        return rest;
+    }).post(route('install-requests.store'), {
         forceFormData: true,
         preserveScroll: true,
         onFinish: () => (reviewing.value = false),
@@ -292,7 +298,6 @@ function send() {
                     id="ir_photo"
                     type="file"
                     accept="image/*"
-                    capture="environment"
                     required
                     class="block w-full min-w-0 text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-1.5 file:text-sm"
                     @change="onPhoto"

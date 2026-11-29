@@ -165,6 +165,43 @@ class QcnetPsbTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_failed_login_is_remembered()
+    {
+        Http::fake(['*/psb/login' => Http::response('nope', 401)]);
+        $svc = new QcnetPsb;
+
+        foreach ([1, 2] as $_) {
+            try {
+                $svc->registrations();
+                $this->fail('no exception');
+            } catch (QcnetPsbException $e) {
+                $this->assertFalse($e->uncertain);
+                $this->assertSame('Login ke QCNet gagal, coba lagi beberapa menit lagi.', $e->getMessage());
+            }
+        }
+        Http::assertSentCount(1);
+    }
+
+    public function test_token_without_expiry_is_still_cached()
+    {
+        Http::fake(['*/psb/login' => Http::response(['token' => 't1']), '*/psb/registrations' => Http::response([])]);
+
+        $svc = new QcnetPsb;
+        $svc->registrations();
+        $svc->registrations();
+
+        Http::assertSentCount(3);
+    }
+
+    public function test_empty_pricing_is_not_cached()
+    {
+        Http::fake(['*/public/pricing' => Http::sequence()->push([], 200)->push([['id' => 1, 'name' => 'A', 'price' => 100]], 200)]);
+
+        $svc = new QcnetPsb;
+        $this->assertSame([], $svc->pricing());
+        $this->assertSame(1, $svc->pricing()[0]['id']);
+    }
+
     public function test_not_configured()
     {
         config(['services.qcnet_psb.user' => '', 'services.qcnet_psb.pass' => '']);

@@ -246,6 +246,40 @@ class InstallRequestTest extends TestCase
         Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/psb/registrations'));
     }
 
+    public function test_stale_custom_fields_ignored_for_regular_package()
+    {
+        $this->fakeQcnet();
+
+        $this->submit(['custom_mbps' => 0, 'custom_price' => ''])->assertRedirect(route('install-requests.index'));
+
+        $this->assertCount(1, $this->registerRequests());
+        $this->assertDatabaseHas('install_requests', ['qcnet_id' => 42, 'package_name' => self::PACKAGE]);
+    }
+
+    public function test_local_insert_failure_after_register_shows_warning()
+    {
+        $this->fakeQcnet();
+        InstallRequest::create([
+            'user_id' => $this->sales->id, 'submitted_by_name' => 'Budi', 'qcnet_id' => 42, 'name' => 'x',
+            'phone_wa' => '1', 'address' => 'x', 'package_name' => 'x', 'lat' => 0, 'lng' => 0,
+        ]);
+
+        $this->submit()->assertSessionHasErrors(['submit' => 'Request #42 sudah terkirim ke QCNet tetapi gagal disimpan di FiberMap. Jangan kirim ulang, hubungi admin.']);
+
+        $this->assertCount(1, $this->registerRequests());
+        $this->assertDatabaseCount('install_requests', 1);
+    }
+
+    public function test_definite_failure_releases_lock_for_retry()
+    {
+        $this->fakeQcnet(['*/psb/register' => Http::response(['error' => 'Foto harus berformat jpg'], 400)]);
+
+        $this->submit()->assertSessionHasErrors('submit');
+        $this->submit()->assertSessionHasErrors(['submit' => 'Foto harus berformat jpg']);
+
+        $this->assertCount(2, $this->registerRequests());
+    }
+
     public function test_double_submit_blocked()
     {
         $this->fakeQcnet();

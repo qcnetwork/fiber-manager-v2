@@ -196,6 +196,7 @@ async function check(lat: number, lng: number, from: LocationPrecision = 'exact'
     loadingOdpId.value = null; // tapping the map while the panel is hidden shows the result
     precision.value = from;
     point.value = { lat, lng };
+    result.value = null; // a failed re-check must not leave an old result beside the new point
     geoResults.value = [];
     checking.value = true;
     error.value = '';
