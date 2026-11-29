@@ -77,7 +77,7 @@ function endText(end: CoreTrace['start']): string {
                     </div>
 
                     <!-- Start · fiber · splice · fiber · … · end -->
-                    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-y-2" :class="isBare(row.trace) && 'opacity-60'">
+                    <div class="path min-w-0 flex-1" :class="isBare(row.trace) && 'opacity-60'">
                         <span class="node">
                             <span class="node-dot" />
                             <span>
@@ -89,15 +89,15 @@ function endText(end: CoreTrace['start']): string {
                         </span>
 
                         <template v-for="(segment, s) in row.trace.segments" :key="segment.piece">
-                            <span class="flex min-w-24 flex-1 flex-col items-center px-1">
+                            <span class="seg">
                                 <span
-                                    class="max-w-full truncate text-[11px] leading-none"
+                                    class="seg-label text-[11px] leading-none"
                                     :class="segment.cable.id === cableId ? 'font-semibold' : 'text-muted-foreground'"
                                 >
                                     {{ cableName(segment.cable) }} · #{{ segment.number }}
                                 </span>
                                 <span
-                                    class="fiber-line mt-1 w-full"
+                                    class="fiber-line"
                                     :class="[
                                         info(segment).striped && 'is-striped',
                                         segment.status === 'rusak' && 'is-broken',
@@ -131,6 +131,54 @@ function endText(end: CoreTrace['start']): string {
 </template>
 
 <style scoped>
+/*
+ * Phones: the path runs top to bottom like a timeline (vertical fiber between stacked nodes).
+ * From sm and in print: left to right, wrapping when long.
+ */
+.path {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+.seg {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    /* Lines the vertical fiber up under the node dots. */
+    padding-left: calc(0.5rem + 1px + 0.25rem - 2px);
+}
+.seg .fiber-line {
+    order: -1;
+    width: 4px;
+    min-width: 0;
+    height: 1.75rem;
+}
+@media (min-width: 640px), print {
+    .path {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        row-gap: 0.5rem;
+    }
+    .seg {
+        flex: 1 1 6rem;
+        min-width: 6rem;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 0 0.25rem;
+    }
+    .seg .fiber-line {
+        order: 0;
+        width: 100%;
+        height: 4px;
+    }
+    .seg-label {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
 .node {
     display: inline-flex;
     align-items: center;
