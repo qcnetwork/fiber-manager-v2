@@ -138,22 +138,28 @@ function fiberClass(s: Segment) {
             class="break-inside-avoid overflow-hidden rounded-lg border bg-card print:rounded-none print:border-gray-400"
         >
             <!-- Cable A ⟷ cable B (or the splitter/ports) -->
-            <header class="grid grid-cols-[1fr_auto_1fr] items-center gap-2 border-b bg-muted/50 px-3 py-2 text-sm print:bg-gray-100">
+            <!-- Phones: the two sides stacked; from md and in print: left · count · right on one row. -->
+            <header
+                class="flex flex-col gap-1 border-b bg-muted/50 px-3 py-2 text-sm md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-2 print:grid print:grid-cols-[1fr_auto_1fr] print:items-center print:gap-2 print:bg-gray-100"
+            >
                 <div class="flex min-w-0 items-center gap-2">
                     <span class="print-exact h-3 w-1.5 shrink-0 rounded-full" :style="{ background: cableTypes[group.left.type]?.color }" />
-                    <b class="truncate">{{ cableName(group.left) }}</b>
+                    <b class="md:truncate">{{ cableName(group.left) }}</b>
                     <span class="shrink-0 text-xs text-muted-foreground">{{ group.left.cores }} core</span>
                 </div>
-                <span class="rounded-full border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+                <span
+                    class="order-last self-start rounded-full border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums md:order-none md:self-auto print:order-none print:self-auto"
+                >
                     {{ group.lines.length }} {{ group.right ? 'sambungan' : 'core' }}
                 </span>
-                <div class="flex min-w-0 items-center justify-end gap-2">
+                <div class="flex min-w-0 flex-row-reverse items-center justify-end gap-2 md:flex-row md:justify-end print:flex-row print:justify-end">
                     <template v-if="group.right">
                         <span class="shrink-0 text-xs text-muted-foreground">{{ group.right.cores }} core</span>
-                        <b class="truncate">{{ cableName(group.right) }}</b>
+                        <b class="md:truncate">{{ cableName(group.right) }}</b>
                         <span class="print-exact h-3 w-1.5 shrink-0 rounded-full" :style="{ background: cableTypes[group.right.type]?.color }" />
                     </template>
-                    <b v-else class="truncate">{{ termTitle(group.termKind, group.lines[0]) }}</b>
+                    <b v-else class="md:truncate">{{ termTitle(group.termKind, group.lines[0]) }}</b>
+                    <span class="text-muted-foreground md:hidden print:hidden">⟷</span>
                 </div>
             </header>
 
@@ -214,6 +220,15 @@ function fiberClass(s: Segment) {
                         <template v-else-if="line.termination?.odp">→ {{ line.termination.odp.code }}</template>
                     </div>
 
+                    <!-- Phones: the far ends under the splice instead of beside it. -->
+                    <div class="far-mobile col-span-full -mt-1.5 mb-1 flex justify-between gap-3 text-[11px] leading-tight text-muted-foreground">
+                        <span class="min-w-0">← {{ farLabel(line.leftFar) }}</span>
+                        <span v-if="line.rightFar" class="min-w-0 text-right">{{ farLabel(line.rightFar) }} →</span>
+                        <span v-else-if="line.termination?.customer || line.termination?.odp" class="min-w-0 text-right">
+                            {{ line.termination.customer?.name ?? line.termination.odp?.code }} →
+                        </span>
+                    </div>
+
                     <div v-if="line.notes" class="col-span-full -mt-1 mb-1 text-center text-xs text-muted-foreground italic">
                         {{ line.notes }}
                     </div>
@@ -242,8 +257,14 @@ function fiberClass(s: Segment) {
     .splice-grid > .far {
         display: block;
     }
+    .splice-grid > .far-mobile {
+        display: none;
+    }
 }
 @media print {
+    .splice-grid > .far-mobile {
+        display: none;
+    }
     .splice-grid {
         grid-template-columns: minmax(0, 1fr) auto 3rem 1rem 3rem auto minmax(0, 1fr);
         row-gap: 0.25rem;
