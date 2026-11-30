@@ -9,9 +9,10 @@ import { formatLength } from '@/lib/cables';
 import { geocode, precisionWarning, resolveLocation, type GeocodeResult, type LocationPrecision } from '@/lib/coordinates';
 import { currentPosition, getJson } from '@/lib/http';
 import type { Area, BreadcrumbItem, CableLine, MapItemKind, OdcMarker, OdpMarker, SharedData } from '@/types';
-import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import {
     ChevronDown,
+    ClipboardPen,
     ChevronUp,
     CircleAlert,
     CircleCheck,
@@ -195,6 +196,7 @@ async function check(lat: number, lng: number, from: LocationPrecision = 'exact'
     loadingOdpId.value = null; // tapping the map while the panel is hidden shows the result
     precision.value = from;
     point.value = { lat, lng };
+    result.value = null; // a failed re-check must not leave an old result beside the new point
     geoResults.value = [];
     checking.value = true;
     error.value = '';
@@ -518,6 +520,11 @@ async function copyResult() {
                                 <p v-if="nearLimit" class="mt-1 text-xs text-amber-700 dark:text-amber-300">
                                     Jarak mendekati batas {{ radius }} m — konfirmasi ke teknisi, karena kabel drop mengikuti jalur tiang.
                                 </p>
+                                <Button v-if="point" as-child class="mt-2 h-11 w-full md:h-10">
+                                    <Link :href="route('install-requests.create', { lat: point.lat.toFixed(7), lng: point.lng.toFixed(7) })">
+                                        <ClipboardPen class="size-4" /> Daftarkan pelanggan ini
+                                    </Link>
+                                </Button>
                             </div>
 
                             <div v-if="result.full.length && !result.available.length">

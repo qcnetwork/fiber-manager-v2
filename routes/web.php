@@ -17,6 +17,7 @@ use App\Http\Controllers\MapController;
 use App\Http\Controllers\OdcController;
 use App\Http\Controllers\OdpController;
 use App\Http\Controllers\OdpPortController;
+use App\Http\Controllers\InstallRequestController;
 use App\Http\Controllers\OltController;
 use App\Http\Controllers\OltPortController;
 use App\Http\Controllers\PhotoController;
@@ -39,6 +40,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('map/features', [MapController::class, 'features'])->name('map.features');
     Route::get('map/search', [MapController::class, 'search'])->name('map.search');
     Route::get('map/resolve-link', [MapController::class, 'resolveLink'])->middleware('throttle:30,1')->name('map.resolve-link');
+    Route::get('install-requests', [InstallRequestController::class, 'index'])->name('install-requests.index');
+    Route::get('install-requests/create', [InstallRequestController::class, 'create'])->name('install-requests.create');
+    Route::post('install-requests', [InstallRequestController::class, 'store'])->middleware('throttle:10,1')->name('install-requests.store');
 });
 
 Route::middleware(['auth', 'verified', EnsureNotSales::class])->group(function () {

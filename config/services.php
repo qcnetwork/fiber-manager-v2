@@ -35,4 +35,10 @@ return [
         ],
     ],
 
+    'qcnet_psb' => [
+        'base_url' => env('QCNET_PSB_URL', 'https://qcnetwork.net/api'),
+        'user' => env('QCNET_PSB_USER'),
+        'pass' => env('QCNET_PSB_PASS'),
+    ],
+
 ];

@@ -18,12 +18,10 @@ const coverageItem: NavItem = {
     icon: Radar,
 };
 
-// Temporary: installation requests go through the website form until the customer list feature exists here.
 const installRequestItem: NavItem = {
     title: 'Request Pemasangan',
-    href: 'https://qcnetwork.net/daftar-adm',
+    href: '/install-requests',
     icon: ClipboardPen,
-    external: true,
 };
 
 const staffNavItems: NavItem[] = [
