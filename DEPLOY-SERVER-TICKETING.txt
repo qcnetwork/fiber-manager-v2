@@ -1,0 +1,624 @@
+===============================================================================
+  QC FIBERMAP - LANGKAH DEPLOY KE SERVER "ticketing-qcnet"
+  (server yang sudah menjalankan aplikasi ticketing)
+===============================================================================
+
+Panduan ini khusus untuk server ticketing-qcnet, berdasarkan kondisinya pada
+19-11-2026. Panduan umum ada di DEPLOY-UBUNTU.txt; bagian yang dirujuk di
+sini ditulis "(lihat DEPLOY-UBUNTU bagian N)".
+
+Kondisi server:
+  - Ubuntu, Nginx 1.24 dengan satu situs aktif: "ticketing" (port 80 & 443)
+  - PHP 8.3.6 saja (php8.3-fpm), dipakai juga oleh ticketing
+  - MariaDB, hanya localhost:3306; database qcnetticket & qcnetticketing
+  - RAM 3,8 GB (+/- 3,2 GB tersedia), disk kosong 81 GB
+  - SSH di port 2500 (BUKAN 22)
+  - Login admin: user qcnet (pakai sudo)
+
+Prinsip agar ticketing TIDAK terganggu:
+  - QC FiberMap punya folder, user Linux, pool PHP-FPM, database, situs
+    Nginx, sertifikat dan cron SENDIRI.
+  - TIDAK mengubah: php.ini, situs Nginx ticketing, situs default Nginx,
+    database ticketing, zona waktu server, firewall.
+  - PHP-FPM cukup di-RELOAD (tanpa putus), jangan restart.
+  - Setiap ubah Nginx: "sudo nginx -t" dulu. Bila gagal, JANGAN reload.
+
+Nilai contoh yang diganti sesuai milik Anda:
+  odp.qcnetwork.net  -> subdomain untuk QC FiberMap
+  IP_SERVER          -> IP publik server ini (sama dengan ticketing)
+  PASSWORD_DB        -> password database baru (buat yang kuat)
+
+Isi:
+  0. Persiapan dan backup (tidak mengubah apa-apa)
+  1. Ekstensi PHP dan Composer
+  2. User Linux "deploy" dan folder aplikasi
+  3. Pool PHP-FPM sendiri
+  4. Database baru
+  5. Ambil kode aplikasi
+  6. Konfigurasi .env
+  7. Instal dependensi dan build tampilan
+  8. Pindahkan data dari server lama (Windows)
+  9. Hak akses folder
+ 10. Situs Nginx baru
+ 11. HTTPS
+ 12. Cron
+ 13. Backup ke tempat lain
+ 14. Cek setelah deploy
+ 15. Update aplikasi berikutnya
+ 16. Membatalkan / menghapus QC FiberMap dari server
+ 17. JANGAN dilakukan di server ini
+
+
+===============================================================================
+0. PERSIAPAN DAN BACKUP (TIDAK MENGUBAH APA-APA)
+===============================================================================
+
+Login:  ssh -p 2500 qcnet@IP_SERVER
+
+Cek yang sudah ada:
+
+  php8.3 -m | grep -Ei 'gd|intl|bcmath|zip|mbstring|xml|curl|mysql|opcache'
+  mariadb --version             # perlu 10.6+ (Ubuntu 24.04: 10.11)
+  composer -V                   # boleh belum ada
+  certbot --version             # biasanya sudah ada (ticketing pakai HTTPS)
+  nproc
+  id deploy                     # "no such user" = belum ada, dibuat di bagian 2
+  ls /etc/php/8.3/fpm/pool.d/   # biasanya hanya www.conf
+  sudo nginx -t                 # pastikan konfigurasi sekarang sehat
+
+Backup konfigurasi dan database yang sudah ada (jaga-jaga):
+
+  mkdir -p ~/backup-sebelum-fibermap
+  sudo cp -a /etc/nginx ~/backup-sebelum-fibermap/nginx
+  sudo cp -a /etc/php/8.3/fpm ~/backup-sebelum-fibermap/php-fpm
+  sudo mysqldump --all-databases --single-transaction | gzip > ~/backup-sebelum-fibermap/semua-db.sql.gz
+
+DNS: buat record A  odp.qcnetwork.net -> IP_SERVER  (IP yang sama dengan
+ticketing). Lakukan sekarang, karena perlu waktu menyebar sebelum bagian 11.
+
+
+===============================================================================
+1. EKSTENSI PHP DAN COMPOSER
+===============================================================================
+
+Pasang ekstensi yang dibutuhkan (yang sudah terpasang dilewati otomatis):
+
+  sudo apt update
+  sudo apt install -y php8.3-cli php8.3-gd php8.3-zip php8.3-mysql \
+    php8.3-mbstring php8.3-xml php8.3-curl php8.3-bcmath php8.3-intl \
+    php8.3-opcache git unzip curl
+
+PERHATIAN: bila ada ekstensi baru terpasang, apt me-restart php8.3-fpm.
+Ticketing bisa tidak merespons beberapa detik. Jalankan saat sepi.
+Ekstensi baru hanya menambah kemampuan PHP, tidak mengubah perilaku
+ticketing.
+
+JANGAN jalankan "sudo apt upgrade -y" bersamaan; bila perlu, lakukan
+terpisah pada jadwal pemeliharaan.
+
+Composer (lewati bila "composer -V" sudah jalan):
+
+  curl -sS https://getcomposer.org/installer | php8.3
+  sudo mv composer.phar /usr/local/bin/composer
+
+Node.js 22 (untuk build tampilan langsung di server, bagian 7). Cek dulu
+"node -v": bila sudah v20 ke atas, lewati. Bila ada versi lama, JANGAN
+diganti sebelum memastikan ticketing tidak memakainya.
+
+  curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+  sudo apt install -y nodejs
+  node -v && npm -v
+
+(Dipasang 03-12-2026. Build memakai +/- 1 GB RAM selama kurang dari
+semenit.)
+
+
+===============================================================================
+2. USER LINUX "deploy" DAN FOLDER APLIKASI
+===============================================================================
+
+User terpisah: PHP QC FiberMap berjalan sebagai "deploy", jadi tidak bisa
+membaca/menulis file ticketing, dan sebaliknya. User ini TIDAK diberi sudo.
+
+  sudo adduser deploy
+  sudo mkdir -p /var/www/aplikasi-odp
+  sudo chown deploy:www-data /var/www/aplikasi-odp
+
+
+===============================================================================
+3. POOL PHP-FPM SENDIRI
+===============================================================================
+
+PERINGATAN: bila file pool salah format lalu PHP-FPM di-reload, SELURUH
+PHP-FPM berhenti dan ticketing ikut mati (502 Bad Gateway). Pernah terjadi
+pada 19-11-2026 karena teks lain ikut tertempel di nano. Karena itu file
+dibuat dengan "tee" (tanpa nano), dan WAJIB dites dengan "php-fpm8.3 -t"
+sebelum reload.
+
+Salin SELURUH blok berikut sekaligus ke terminal:
+
+sudo tee /etc/php/8.3/fpm/pool.d/qcfibermap.conf > /dev/null <<'EOF'
+[qcfibermap]
+user = deploy
+group = deploy
+listen = /run/php/qcfibermap.sock
+listen.owner = www-data
+listen.group = www-data
+listen.mode = 0660
+pm = dynamic
+pm.max_children = 8
+pm.start_servers = 2
+pm.min_spare_servers = 1
+pm.max_spare_servers = 3
+pm.max_requests = 500
+php_admin_value[upload_max_filesize] = 32M
+php_admin_value[post_max_size] = 40M
+php_admin_value[memory_limit] = 512M
+php_admin_value[max_execution_time] = 120
+EOF
+
+(Blok di atas sengaja ditulis tanpa spasi di depan: baris penutup "EOF"
+harus di awal baris. Batas upload di atas hanya berlaku untuk QC FiberMap;
+php.ini dan pool "www" milik ticketing tidak diubah. 8 proses cukup untuk
++/- 30 pengguna di RAM 3,8 GB.)
+
+Tes DULU:
+
+  sudo php-fpm8.3 -t
+
+  - "test is successful" -> lanjut reload:
+
+      sudo systemctl reload php8.3-fpm
+      systemctl is-active php8.3-fpm     # harus: active
+      ls -l /run/php/                    # harus muncul qcfibermap.sock
+
+    Lalu buka ticketing: harus tetap normal.
+
+  - Muncul ERROR -> JANGAN reload. Hapus file pool, perbaiki, ulangi:
+
+      sudo rm /etc/php/8.3/fpm/pool.d/qcfibermap.conf
+
+Bila terlanjur 502 di ticketing (PHP-FPM mati):
+
+  sudo mv /etc/php/8.3/fpm/pool.d/qcfibermap.conf ~/qcfibermap.conf.off
+  sudo php-fpm8.3 -t
+  sudo systemctl restart php8.3-fpm      # BUKAN reload: layanan yang mati
+                                         # tidak bisa di-reload ("is not active")
+  systemctl is-active php8.3-fpm
+  sudo journalctl -u php8.3-fpm -n 30 --no-pager   # lihat penyebabnya
+
+
+===============================================================================
+4. DATABASE BARU
+===============================================================================
+
+  sudo mysql
+
+    CREATE DATABASE aplikasi_odp CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+    CREATE USER 'aplikasi_odp'@'localhost' IDENTIFIED BY 'PASSWORD_DB';
+    GRANT ALL PRIVILEGES ON aplikasi_odp.* TO 'aplikasi_odp'@'localhost';
+    FLUSH PRIVILEGES;
+    EXIT;
+
+User ini HANYA punya akses ke aplikasi_odp; database qcnetticket dan
+qcnetticketing tidak bisa disentuh. Jangan jalankan mysql_secure_installation
+(MariaDB sudah dipakai ticketing).
+
+
+===============================================================================
+5. AMBIL KODE APLIKASI
+===============================================================================
+
+Masuk sebagai deploy:
+
+  sudo -iu deploy
+
+Buat deploy key (repo qcnetwork/fiber-manager-v2 privat):
+
+  ssh-keygen -t ed25519 -C "deploy qc-fibermap ticketing-qcnet" -f ~/.ssh/id_ed25519 -N ""
+  cat ~/.ssh/id_ed25519.pub
+
+Tempel isi .pub di GitHub: repo > Settings > Deploy keys > Add deploy key
+(read-only, JANGAN centang "Allow write access"). Lalu:
+
+  git clone git@github.com:qcnetwork/fiber-manager-v2.git /var/www/aplikasi-odp
+  cd /var/www/aplikasi-odp
+  git checkout main
+
+
+===============================================================================
+6. KONFIGURASI .env
+===============================================================================
+
+Masih sebagai deploy, di /var/www/aplikasi-odp:
+
+  cp .env.example .env
+  nano .env
+
+Isi:
+
+  APP_NAME="QC FiberMap"
+  APP_ENV=production
+  APP_DEBUG=false
+  APP_URL=https://odp.qcnetwork.net
+  APP_LOCALE=id
+
+  LOG_LEVEL=warning
+
+  DB_CONNECTION=mariadb
+  DB_HOST=127.0.0.1
+  DB_PORT=3306
+  DB_DATABASE=aplikasi_odp
+  DB_USERNAME=aplikasi_odp
+  DB_PASSWORD=PASSWORD_DB
+
+  SESSION_DRIVER=database
+  SESSION_SECURE_COOKIE=true
+  CACHE_STORE=database
+  QUEUE_CONNECTION=database
+  FILESYSTEM_DISK=local
+
+  COVERAGE_RADIUS=250
+  ROUTING_URL=https://routing.openstreetmap.de/routed-foot
+
+  BACKUP_TIMEZONE=Asia/Jakarta
+  BACKUP_INTERVAL_HOURS=24
+  BACKUP_KEEP_DAYS=30
+  BACKUP_KEEP_MIN=7
+  BACKUP_MYSQLDUMP=/usr/bin/mysqldump
+
+  # Request Pemasangan (PSB) ke QCNet. Kosong = tombol kirim nonaktif.
+  QCNET_PSB_URL=https://qcnetwork.net/api
+  QCNET_PSB_USER=<username akun sales QCNet>
+  QCNET_PSB_PASS=<password>
+
+Catatan: zona waktu backup diatur di sini (BACKUP_TIMEZONE); zona waktu
+server JANGAN diubah karena dipakai ticketing.
+
+Pasang dependensi PHP dulu (membuat folder vendor), BARU buat APP_KEY
+(HANYA sekali, saat instalasi pertama). artisan tidak bisa jalan sebelum
+composer install.
+
+  php8.3 /usr/local/bin/composer install --no-dev --optimize-autoloader
+  php8.3 artisan key:generate
+  chmod 640 .env
+
+
+===============================================================================
+7. INSTAL DEPENDENSI DAN BUILD TAMPILAN
+===============================================================================
+
+Dependensi PHP sudah dipasang di bagian 6. Bagian ini hanya build tampilan.
+
+Tampilan di-build langsung di server (butuh Node.js, bagian 1):
+
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && npm ci && npm run build'
+
+Hasilnya ada di public/build. Folder node_modules (+/- 300 MB) ikut
+terbentuk di /var/www/aplikasi-odp; aman, karena Nginx hanya melayani
+folder public/.
+
+Cadangan bila Node.js tidak bisa dipasang: build di PC (D:\AplikasiOdp,
+di main terbaru: git pull && npm ci && npm run build), lalu
+  scp -P 2500 -r public/build deploy@IP_SERVER:/var/www/aplikasi-odp/public/
+(Bila login SSH user deploy belum diizinkan, salin ke qcnet@IP_SERVER:/tmp/build
+lalu di server:
+  sudo rm -rf /var/www/aplikasi-odp/public/build
+  sudo mv /tmp/build /var/www/aplikasi-odp/public/build
+  sudo chown -R deploy:www-data /var/www/aplikasi-odp/public/build )
+
+
+===============================================================================
+8. PINDAHKAN DATA DARI SERVER LAMA (WINDOWS)
+===============================================================================
+
+Mulai bagian ini, hentikan dulu input data di aplikasi lama supaya tidak ada
+yang tertinggal.
+
+A. Di PC lama (D:\AplikasiOdp), buat backup database terbaru:
+
+     C:\php\php.exe artisan backup:database
+
+   File: storage\app\backup\otomatis\backup-aplikasi_odp-*.sql.gz
+
+B. Salin ke server (dari D:\AplikasiOdp, PowerShell / Git Bash):
+
+     scp -P 2500 storage/app/backup/otomatis/backup-aplikasi_odp-XXXX.sql.gz qcnet@IP_SERVER:/tmp/
+     scp -P 2500 -r storage/app/photos qcnet@IP_SERVER:/tmp/photos
+
+C. Di server, impor database:
+
+     gunzip -c /tmp/backup-aplikasi_odp-XXXX.sql.gz | mysql -u aplikasi_odp -p aplikasi_odp
+
+D. Pindahkan foto:
+
+     sudo mkdir -p /var/www/aplikasi-odp/storage/app/photos
+     sudo cp -a /tmp/photos/. /var/www/aplikasi-odp/storage/app/photos/
+     sudo chown -R deploy:www-data /var/www/aplikasi-odp/storage/app/photos
+
+E. Migrasi (hanya menambah tabel/kolom yang belum ada, data aman):
+
+     sudo -iu deploy
+     cd /var/www/aplikasi-odp
+     php8.3 artisan migrate --force
+     exit
+
+   JANGAN jalankan migrate:fresh, migrate:refresh, atau db:seed.
+
+F. Bersihkan file sementara setelah aplikasi dicek (bagian 14):
+
+     rm -rf /tmp/photos /tmp/backup-aplikasi_odp-*.sql.gz
+
+Akun login ikut terbawa (username dan password sama).
+
+
+===============================================================================
+9. HAK AKSES FOLDER
+===============================================================================
+
+  cd /var/www/aplikasi-odp
+  sudo chown -R deploy:www-data .
+  sudo find . -type f -exec chmod 644 {} \;
+  sudo find . -type d -exec chmod 755 {} \;
+  sudo chmod -R ug+rwx storage bootstrap/cache
+  sudo chmod 640 .env
+
+Nginx (www-data) hanya perlu membaca folder public; PHP berjalan sebagai
+deploy sehingga bisa menulis storage dan bootstrap/cache.
+
+
+===============================================================================
+10. SITUS NGINX BARU
+===============================================================================
+
+  sudo nano /etc/nginx/sites-available/aplikasi-odp
+
+Isi:
+
+  server {
+      listen 80;
+      listen [::]:80;
+      server_name odp.qcnetwork.net;
+      root /var/www/aplikasi-odp/public;
+      index index.php;
+
+      client_max_body_size 40M;
+
+      add_header X-Frame-Options "SAMEORIGIN";
+      add_header X-Content-Type-Options "nosniff";
+
+      charset utf-8;
+
+      access_log /var/log/nginx/aplikasi-odp.access.log;
+      error_log  /var/log/nginx/aplikasi-odp.error.log;
+
+      location / {
+          try_files $uri $uri/ /index.php?$query_string;
+      }
+
+      location /build/ {
+          expires 1y;
+          add_header Cache-Control "public, immutable";
+          try_files $uri =404;
+      }
+
+      location = /favicon.ico { access_log off; log_not_found off; }
+      location = /robots.txt  { access_log off; log_not_found off; }
+
+      error_page 404 /index.php;
+
+      location ~ ^/index\.php(/|$) {
+          fastcgi_pass unix:/run/php/qcfibermap.sock;
+          fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+          include fastcgi_params;
+          fastcgi_hide_header X-Powered-By;
+          fastcgi_read_timeout 120;
+      }
+
+      location ~ /\.(?!well-known).* {
+          deny all;
+      }
+  }
+
+PENTING:
+  - TANPA "default_server" pada listen.
+  - fastcgi_pass ke qcfibermap.sock (BUKAN php8.3-fpm.sock milik ticketing).
+  - JANGAN ubah /etc/nginx/sites-available/ticketing.
+
+Aktifkan:
+
+  sudo ln -s /etc/nginx/sites-available/aplikasi-odp /etc/nginx/sites-enabled/
+  sudo nginx -t
+  sudo systemctl reload nginx        # HANYA bila nginx -t "successful"
+
+Bila nginx -t gagal: hapus lagi symlink-nya
+  sudo rm /etc/nginx/sites-enabled/aplikasi-odp
+lalu perbaiki file. Ticketing tetap berjalan selama Nginx tidak di-reload
+dengan konfigurasi yang salah.
+
+Cek: buka http://odp.qcnetwork.net (masih http) -> halaman login QC
+FiberMap. Buka juga ticketing -> harus tetap normal.
+
+
+===============================================================================
+11. HTTPS
+===============================================================================
+
+Bila "certbot --version" belum ada:
+
+  sudo apt install -y certbot python3-certbot-nginx
+
+Minta sertifikat HANYA untuk domain ini:
+
+  sudo certbot --nginx -d odp.qcnetwork.net
+
+Pilih redirect HTTP ke HTTPS bila ditanya. Certbot hanya menambah blok 443
+di file aplikasi-odp; sertifikat dan file ticketing tidak berubah.
+
+  sudo nginx -t
+  sudo certbot renew --dry-run       # cek perpanjangan otomatis (semua domain)
+
+
+===============================================================================
+12. CRON
+===============================================================================
+
+  sudo crontab -u deploy -e
+
+Tambahkan:
+
+  * * * * * cd /var/www/aplikasi-odp && /usr/bin/php8.3 artisan schedule:run >> /dev/null 2>&1
+
+Cron milik ticketing (di crontab user lain / root) tidak disentuh.
+
+Cek:
+
+  sudo -u deploy php8.3 /var/www/aplikasi-odp/artisan schedule:list
+
+
+===============================================================================
+13. BACKUP KE TEMPAT LAIN
+===============================================================================
+
+Backup otomatis aplikasi hanya berisi database:
+  /var/www/aplikasi-odp/storage/app/backup/otomatis
+Foto harus dibackup sendiri:
+  /var/www/aplikasi-odp/storage/app/photos
+
+Simpan keduanya DI LUAR server ini (rclone ke Google Drive, dsb.), contoh:
+
+  sudo apt install -y rclone
+  sudo -iu deploy
+  rclone config                      # buat remote, mis. "gdrive"
+  crontab -e
+    30 1 * * * rclone sync /var/www/aplikasi-odp/storage/app/photos gdrive:qc-fibermap/photos
+    45 1 * * * rclone sync /var/www/aplikasi-odp/storage/app/backup/otomatis gdrive:qc-fibermap/db
+
+Bila server ini sudah punya backup untuk ticketing, tambahkan juga
+/var/www/aplikasi-odp/.env dan dua folder di atas.
+
+
+===============================================================================
+14. CEK SETELAH DEPLOY
+===============================================================================
+
+  sudo -iu deploy
+  cd /var/www/aplikasi-odp
+  php8.3 artisan config:cache
+  php8.3 artisan route:cache
+  php8.3 artisan view:cache
+  php8.3 artisan about               # env production, debug OFF, driver mariadb
+  exit
+
+Di browser (HP dan komputer):
+  [ ] https://odp.qcnetwork.net terbuka, login dengan akun lama
+  [ ] Peta tampil dengan ODC/ODP/kabel; foto aset bisa dibuka
+  [ ] GPS / "Lokasi saya" jalan
+  [ ] Upload foto baru berhasil
+  [ ] Form port: isi lokasi pelanggan dengan GPS / link Google Maps
+  [ ] Cek Coverage menghitung jarak
+  [ ] Ekspor Excel bisa diunduh
+  [ ] Akun teknisi: simpan draft -> kirim -> admin menyetujui
+  [ ] "Install aplikasi" muncul di HP
+  [ ] Setelah 1 jam ada file di storage/app/backup/otomatis
+  [ ] APLIKASI TICKETING MASIH NORMAL (login, buka beberapa halaman)
+
+Pantau pemakaian RAM beberapa hari pertama:
+
+  free -h
+  ps -C php-fpm8.3 -o user,rss,cmd --sort=-rss | head
+
+Log:
+  /var/www/aplikasi-odp/storage/logs/laravel.log
+  /var/log/nginx/aplikasi-odp.error.log
+
+
+===============================================================================
+15. UPDATE APLIKASI BERIKUTNYA
+===============================================================================
+
+Semua di server (login user qcnet). Setiap perintah sudah memuat
+"cd /var/www/aplikasi-odp", jadi bisa dijalankan dari folder mana pun;
+jangan dipendekkan menjadi "php8.3 artisan ..." tanpa cd (hasilnya
+"Could not open input file: artisan").
+
+1) Pemeliharaan + backup. Pastikan muncul "Backup dibuat: ...sql.gz";
+   bila backup gagal, JANGAN lanjut.
+
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 artisan down --retry=30 && php8.3 artisan backup:database'
+
+2) Ambil kode, dependensi PHP, build tampilan:
+
+  sudo -u deploy git -C /var/www/aplikasi-odp pull origin main
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 /usr/local/bin/composer install --no-dev --optimize-autoloader'
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && npm ci && npm run build'
+
+3) Bila update membawa variabel .env baru (lihat deskripsi PR / .env.example),
+   tambahkan dulu:
+
+  sudo -u deploy nano /var/www/aplikasi-odp/.env
+
+4) Migrasi, cache, aktifkan lagi:
+
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 artisan migrate --force && php8.3 artisan config:cache && php8.3 artisan route:cache && php8.3 artisan view:cache'
+  sudo systemctl reload php8.3-fpm      # reload, BUKAN restart
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 artisan up'
+
+Cek hasil update:
+
+  sudo -u deploy git -C /var/www/aplikasi-odp log --oneline -1          # commit terbaru main
+  ls -t /var/www/aplikasi-odp/storage/app/backup/otomatis | head -1      # backup hari ini
+  ls -l /var/www/aplikasi-odp/public/build/manifest.json                 # waktu build hari ini
+
+Bila ada langkah gagal di tengah, aplikasi masih dalam mode pemeliharaan:
+jalankan langkah 4 baris terakhir (artisan up) bila perlu membuka akses
+lagi, lalu cek storage/logs/laravel.log.
+
+Kembali ke kondisi sebelum update (pulihkan database dari backup langkah 1):
+
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 artisan down'
+  gunzip -c /var/www/aplikasi-odp/storage/app/backup/otomatis/backup-aplikasi_odp-XXXX.sql.gz | mysql -u aplikasi_odp -p aplikasi_odp
+  sudo -u deploy git -C /var/www/aplikasi-odp checkout <commit-sebelumnya>
+  (lalu ulangi build, cache dan artisan up)
+
+"down" hanya menampilkan halaman pemeliharaan di QC FiberMap; ticketing
+tetap jalan.
+
+
+===============================================================================
+16. MEMBATALKAN / MENGHAPUS QC FIBERMAP DARI SERVER
+===============================================================================
+
+Bila perlu dibatalkan, langkah ini mengembalikan server seperti semula
+tanpa menyentuh ticketing:
+
+  sudo rm /etc/nginx/sites-enabled/aplikasi-odp
+  sudo nginx -t && sudo systemctl reload nginx
+  sudo rm /etc/php/8.3/fpm/pool.d/qcfibermap.conf
+  sudo php-fpm8.3 -t && sudo systemctl reload php8.3-fpm
+  sudo crontab -u deploy -r
+  sudo certbot delete --cert-name odp.qcnetwork.net
+
+Data (folder dan database) boleh disimpan dulu. Bila memang mau dihapus,
+backup dulu, lalu:
+
+  sudo mysql -e "DROP DATABASE aplikasi_odp; DROP USER 'aplikasi_odp'@'localhost';"
+  sudo rm -rf /var/www/aplikasi-odp
+
+
+===============================================================================
+17. JANGAN DILAKUKAN DI SERVER INI
+===============================================================================
+
+  - "sudo ufw allow OpenSSH" + "ufw enable" dari panduan umum: profil
+    OpenSSH = port 22, sedangkan SSH server ini di port 2500 -> Anda bisa
+    terkunci di luar server. Jangan ubah firewall tanpa memeriksa dulu
+    "sudo ufw status".
+  - "rm /etc/nginx/sites-enabled/default" atau mengubah situs ticketing.
+  - Mengedit /etc/php/8.3/fpm/php.ini atau pool www.conf.
+  - "systemctl restart php8.3-fpm" / "restart nginx" saat jam kerja
+    (pakai reload).
+  - "timedatectl set-timezone" (zona waktu dipakai ticketing).
+  - mysql_secure_installation, atau mengubah user/database qcnetticket*.
+  - migrate:fresh, migrate:refresh, db:seed di database aplikasi_odp.
+  - Memberi sudo ke user deploy.
