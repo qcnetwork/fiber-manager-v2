@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Admin\AreaController;
+use App\Http\Controllers\Admin\TicketingController;
+use App\Http\Controllers\TicketingCustomerController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\CableController;
@@ -70,6 +72,7 @@ Route::middleware(['auth', 'verified', EnsureNotSales::class])->group(function (
     Route::patch('ports/{port}', [OdpPortController::class, 'update'])->middleware(HoldForApproval::class)->name('ports.update');
     Route::get('odps/{odp}/free-ports', [CustomerController::class, 'freePorts'])->name('odps.free-ports');
     Route::get('map/customers', [CustomerController::class, 'markers'])->name('map.customers');
+    Route::get('ticketing-customers', [TicketingCustomerController::class, 'index'])->name('ticketing-customers.index');
     Route::get('customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
     Route::patch('customers/{customer}', [CustomerController::class, 'update'])->middleware(HoldForApproval::class)->name('customers.update');
     Route::post('customers/{customer}/move', [CustomerController::class, 'move'])->middleware(HoldForApproval::class)->name('customers.move');
@@ -113,6 +116,12 @@ Route::middleware(['auth', 'verified', EnsureNotSales::class])->group(function (
         // The ODP-to-customer distance limit applies to everyone: super admin only, not helpdesk.
         Route::put('coverage-radius', [CoverageController::class, 'updateRadius'])->name('coverage-radius.update')
             ->middleware(EnsureSuperAdmin::class);
+
+        Route::get('ticketing', [TicketingController::class, 'index'])->name('ticketing.index');
+        Route::post('ticketing/sync', [TicketingController::class, 'sync'])->middleware('throttle:2,1')->name('ticketing.sync');
+        Route::post('ticketing/link', [TicketingController::class, 'link'])->name('ticketing.link');
+        // Documentation of the /api/v1 integration API, for the Ticketing team.
+        Route::get('api-docs', [TicketingController::class, 'apiDocs'])->name('api-docs');
 
         // Helpdesk shares the admin menu but may not manage users.
         Route::resource('users', UserController::class)->only(['index', 'store', 'update', 'destroy'])

@@ -41,4 +41,15 @@ return [
         'pass' => env('QCNET_PSB_PASS'),
     ],
 
+    // Read-only API of the Ticketing app, master of customer name/phone/address (see docs/API-INTEGRASI-TICKETING.md).
+    'ticketing' => [
+        'url' => env('TICKETING_API_URL', 'https://ticketing.qcnetwork.net/api/v1'),
+        'token' => env('TICKETING_API_TOKEN'),
+    ],
+
+    // Token the Ticketing app sends to read FiberMap's network data (/api/v1). Empty = the API is closed.
+    'fibermap_api' => [
+        'token' => env('FIBERMAP_API_TOKEN'),
+    ],
+
 ];

@@ -8,6 +8,7 @@ use App\Models\Cable;
 use App\Models\Customer;
 use App\Models\Odp;
 use App\Models\OdpPort;
+use App\Models\TicketingCustomer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -53,11 +54,16 @@ class CustomerController extends Controller
 
     public function show(Customer $customer): JsonResponse
     {
-        $customer->load(['area:id,code,name', 'port.odp:id,code,name,lat,lng', 'photos.user:id,name']);
+        $customer->load(['area:id,code,name', 'port.odp:id,code,name,lat,lng', 'photos.user:id,name', 'ticketing']);
 
         return response()->json([
             'customer' => [
                 ...$customer->toArray(),
+                // Linked to the Ticketing app: name/phone/address are read-only here.
+                'ticketing' => $customer->ticketing ? [
+                    'synced_at' => $customer->ticketing->synced_at?->toIso8601String(),
+                    'network' => $customer->ticketing->network,
+                ] : null,
                 // Drop cables running to the house.
                 'cables' => Cable::reaching($customer)->orderBy('id')->get(['id', 'code', 'type', 'cores', 'length_m']),
             ],
@@ -82,7 +88,8 @@ class CustomerController extends Controller
             'lng.required_with' => 'Isi latitude dan longitude, atau kosongkan keduanya.',
         ]);
 
-        $customer->update($data);
+        // Linked to Ticketing: the code stays and name/phone/address are Ticketing's.
+        $customer->update(TicketingCustomer::enforceOnto($customer, $data));
 
         return back();
     }

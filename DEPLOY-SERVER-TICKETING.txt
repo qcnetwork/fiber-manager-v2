@@ -272,6 +272,17 @@ Isi:
   QCNET_PSB_USER=<username akun sales QCNet>
   QCNET_PSB_PASS=<password>
 
+  # Sinkron pelanggan dari Ticketing (token dari admin Ticketing).
+  # Kosong = sinkron tidak jalan, data pelanggan diisi manual seperti dulu.
+  TICKETING_API_URL=https://ticketing.qcnetwork.net/api/v1
+  TICKETING_API_TOKEN=<token dari admin Ticketing>
+
+  # Token yang dipakai Ticketing untuk membaca data jaringan FiberMap
+  # (https://odp.qcnetwork.net/api/v1). Buat sekali dengan:
+  #   php8.3 -r "echo bin2hex(random_bytes(32));"
+  # lalu berikan ke admin Ticketing lewat jalur aman. Kosong = API tertutup.
+  FIBERMAP_API_TOKEN=<token acak>
+
 Catatan: zona waktu backup diatur di sini (BACKUP_TIMEZONE); zona waktu
 server JANGAN diubah karena dipakai ticketing.
 
@@ -563,6 +574,15 @@ jangan dipendekkan menjadi "php8.3 artisan ..." tanpa cd (hasilnya
   sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 artisan migrate --force && php8.3 artisan config:cache && php8.3 artisan route:cache && php8.3 artisan view:cache'
   sudo systemctl reload php8.3-fpm      # reload, BUKAN restart
   sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 artisan up'
+
+Sekali saja, setelah TICKETING_API_TOKEN pertama kali diisi (atau token
+diganti), ambil semua pelanggan Ticketing. Setelah itu scheduler menarik
+yang berubah tiap 10 menit:
+
+  sudo -u deploy bash -c 'cd /var/www/aplikasi-odp && php8.3 artisan ticketing:sinkron --penuh'
+
+Hasil dan pelanggan yang perlu ditautkan: menu Administrasi > Integrasi
+Ticketing.
 
 Cek hasil update:
 

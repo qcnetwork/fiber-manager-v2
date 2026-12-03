@@ -15,7 +15,8 @@ class OdpController extends Controller
 {
     public function show(Odp $odp): JsonResponse
     {
-        $odp->load(['area:id,code,name', 'odc:id,code,name', 'ports.customer', 'photos.user:id,name']);
+        // A customer's `ticketing` is set when it is linked to the Ticketing app (name/phone/address locked).
+        $odp->load(['area:id,code,name', 'odc:id,code,name', 'ports.customer.ticketing:id,ticketing_id,synced_at,network', 'photos.user:id,name']);
 
         // Cores ending on this ODP's splitter inputs and output ports.
         return response()->json(['odp' => [...$odp->toArray(), 'core_terminations' => CoreTermination::listFor($odp)]]);

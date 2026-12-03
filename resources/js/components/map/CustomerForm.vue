@@ -8,7 +8,7 @@ import { precisionWarning, resolveLocation } from '@/lib/coordinates';
 import { currentPosition } from '@/lib/http';
 import type { Customer } from '@/types';
 import { useForm } from '@inertiajs/vue3';
-import { Crosshair, LoaderCircle, MapPinOff, TriangleAlert, X } from '@lucide/vue';
+import { Crosshair, Link2, LoaderCircle, MapPinOff, TriangleAlert, X } from '@lucide/vue';
 import { ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -42,6 +42,9 @@ const form = useForm({
     draft_id: props.draftId ?? null,
 });
 applyInitial(form, props.initial);
+
+/** Linked to the Ticketing app: name/code/phone/address are Ticketing's (the server enforces it too). */
+const linked = !!props.customer.ticketing;
 
 // The map marker is the source of truth for the location; typed coordinates move it back.
 watch(
@@ -119,26 +122,34 @@ const { saveLabel } = useApproval();
             <Button type="button" variant="ghost" size="icon" @click="emit('cancel')"><X class="size-4" /></Button>
         </div>
 
+        <p
+            v-if="linked"
+            class="flex items-start gap-2 rounded-md border border-green-300 bg-green-50 p-2 text-xs text-green-900 dark:border-green-800 dark:bg-green-950 dark:text-green-100"
+        >
+            <Link2 class="mt-0.5 size-4 shrink-0" />
+            Data dari Ticketing. Nama, ID, HP dan alamat hanya bisa diubah di aplikasi Ticketing.
+        </p>
+
         <div class="grid gap-1.5">
             <Label for="c_name">Nama pelanggan</Label>
-            <Input id="c_name" v-model="form.name" required />
+            <Input id="c_name" v-model="form.name" required :readonly="linked" :class="linked && 'bg-muted'" />
             <InputError :message="form.errors.name" />
         </div>
         <div class="grid grid-cols-2 gap-3">
             <div class="grid gap-1.5">
                 <Label for="c_code">ID pelanggan</Label>
-                <Input id="c_code" v-model="form.customer_code" />
+                <Input id="c_code" v-model="form.customer_code" :readonly="linked" :class="linked && 'bg-muted'" />
                 <InputError :message="form.errors.customer_code" />
             </div>
             <div class="grid gap-1.5">
                 <Label for="c_phone">No. HP</Label>
-                <Input id="c_phone" v-model="form.phone" inputmode="tel" />
+                <Input id="c_phone" v-model="form.phone" inputmode="tel" :readonly="linked" :class="linked && 'bg-muted'" />
                 <InputError :message="form.errors.phone" />
             </div>
         </div>
         <div class="grid gap-1.5">
             <Label for="c_address">Alamat</Label>
-            <Input id="c_address" v-model="form.address" />
+            <Input id="c_address" v-model="form.address" :readonly="linked" :class="linked && 'bg-muted'" />
             <InputError :message="form.errors.address" />
         </div>
         <div class="grid grid-cols-2 gap-3">

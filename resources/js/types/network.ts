@@ -201,6 +201,27 @@ export interface Customer {
         number: number;
         odp: { id: number; code: string; name: string | null; lat: number; lng: number } | null;
     } | null;
+    /** Linked to the Ticketing app (customer detail only): name/phone/address are read-only here. */
+    ticketing?: { synced_at: string | null; network: TicketingNetwork | null } | null;
+}
+
+/** Network data as the Ticketing app has it; FiberMap's own data is the reference. */
+export interface TicketingNetwork {
+    olt?: string | null;
+    odc?: string | null;
+    odp?: string | null;
+    odp_port?: number | null;
+    updated_at?: string | null;
+}
+
+/** A customer of the Ticketing app (master of name/phone/address); its id is FiberMap's customer code. */
+export interface TicketingCustomer {
+    ticketing_id: string;
+    name: string;
+    phone: string | null;
+    address: string | null;
+    lat: number | null;
+    lng: number | null;
 }
 
 export interface CustomerMarker {

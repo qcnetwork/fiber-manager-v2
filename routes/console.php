@@ -15,3 +15,6 @@ Schedule::command('model:prune', ['--model' => [ActivityLog::class]])->daily();
 // Database backup: checked every hour, made when the newest is older than BACKUP_INTERVAL_HOURS (default 24),
 // so a day the computer was off is caught up as soon as it is on again. See config/backup.php.
 Schedule::command('backup:database', ['--if-stale'])->hourly()->withoutOverlapping();
+
+// Customers changed in the Ticketing app (master of name/phone/address). Skipped until TICKETING_API_TOKEN is set.
+Schedule::command('ticketing:sinkron', ['--if-configured'])->everyTenMinutes()->withoutOverlapping(30);
