@@ -4,7 +4,21 @@ import NavUser from '@/components/NavUser.vue';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem, type SharedData } from '@/types';
 import { Link, usePage } from '@inertiajs/vue3';
-import { ArrowDownUp, ClipboardCheck, ClipboardPen, Download, History, LayoutGrid, LifeBuoy, Map, MapPinned, Radar, Users } from '@lucide/vue';
+import {
+    ArrowDownUp,
+    ClipboardCheck,
+    ClipboardPen,
+    Download,
+    FileCode,
+    History,
+    LayoutGrid,
+    LifeBuoy,
+    Map,
+    MapPinned,
+    Radar,
+    RefreshCw,
+    Users,
+} from '@lucide/vue';
 import { computed } from 'vue';
 import { useInstallPrompt } from '@/composables/usePwa';
 import AppLogo from './AppLogo.vue';
@@ -85,6 +99,16 @@ const allAdminNavItems: NavItem[] = [
         title: 'Area / POP',
         href: '/admin/areas',
         icon: MapPinned,
+    },
+    {
+        title: 'Integrasi Ticketing',
+        href: '/admin/ticketing',
+        icon: RefreshCw,
+    },
+    {
+        title: 'Dokumentasi API',
+        href: '/admin/api-docs',
+        icon: FileCode,
     },
     {
         title: 'Pengguna',

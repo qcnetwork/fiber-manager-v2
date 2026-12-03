@@ -3,7 +3,7 @@ import PhotoGallery from '@/components/map/PhotoGallery.vue';
 import { Button } from '@/components/ui/button';
 import { cableTypes, formatLength } from '@/lib/cables';
 import type { Customer } from '@/types';
-import { ArrowRightLeft, MapPinOff, Navigation, Pencil, X } from '@lucide/vue';
+import { ArrowRightLeft, Link2, MapPinOff, Navigation, Pencil, X } from '@lucide/vue';
 import { computed } from 'vue';
 
 const props = defineProps<{
@@ -22,6 +22,15 @@ const emit = defineEmits<{
 }>();
 
 const odp = computed(() => props.customer.port?.odp ?? null);
+// Ticketing keeps its own copy of the ODP/port; FiberMap is the reference, so a difference is only pointed out.
+const ticketingOdpDiffers = computed(() => {
+    const network = props.customer.ticketing?.network;
+    if (!props.customer.ticketing) return false;
+    const tOdp = (network?.odp ?? '').trim().toLowerCase();
+    const fOdp = (odp.value?.code ?? '').toLowerCase();
+    if (!tOdp && !fOdp) return false;
+    return tOdp !== fOdp || Number(network?.odp_port ?? 0) !== (props.customer.port?.number ?? 0);
+});
 const hasLocation = computed(() => props.customer.lat !== null && props.customer.lng !== null);
 const navUrl = computed(() => `https://www.google.com/maps/dir/?api=1&destination=${props.customer.lat},${props.customer.lng}`);
 
@@ -45,6 +54,13 @@ const odpDistance = computed(() => {
                 <div class="text-xs font-medium text-muted-foreground">Pelanggan · {{ customer.area?.name }}</div>
                 <h2 class="text-lg leading-tight font-semibold">{{ customer.name }}</h2>
                 <div v-if="customer.customer_code" class="truncate text-sm text-muted-foreground">{{ customer.customer_code }}</div>
+                <span
+                    v-if="customer.ticketing"
+                    class="mt-1 inline-flex items-center gap-1 rounded bg-green-100 px-1.5 py-0.5 text-[11px] font-medium text-green-800 dark:bg-green-950 dark:text-green-200"
+                    title="Nama, HP dan alamat diambil dari aplikasi Ticketing"
+                >
+                    <Link2 class="size-3" /> Tertaut ke Ticketing
+                </span>
             </div>
             <Button variant="ghost" size="icon" @click="emit('close')"><X class="size-4" /></Button>
         </div>
@@ -59,6 +75,11 @@ const odpDistance = computed(() => {
                     · port {{ customer.port!.number }}
                 </template>
                 <span v-else class="text-amber-700 dark:text-amber-300">Belum terhubung ke port</span>
+                <div v-if="ticketingOdpDiffers" class="text-xs text-amber-700 dark:text-amber-300">
+                    Di Ticketing: {{ customer.ticketing!.network?.odp ?? 'kosong'
+                    }}<template v-if="customer.ticketing!.network?.odp_port"> · port {{ customer.ticketing!.network.odp_port }}</template>
+                    (FiberMap yang dipakai)
+                </div>
             </dd>
             <dt class="text-muted-foreground">No. HP</dt>
             <dd>

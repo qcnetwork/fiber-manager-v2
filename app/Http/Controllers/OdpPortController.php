@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\PortStatus;
 use App\Models\Customer;
 use App\Models\OdpPort;
+use App\Models\TicketingCustomer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,8 @@ class OdpPortController extends Controller
 
             if ($withCustomer) {
                 $customer = $port->customer ?? new Customer(['area_id' => $odp->area_id]);
-                $customer->fill($data['customer'])->save();
+                // Linked to (or chosen from) Ticketing: name/phone/address are Ticketing's.
+                $customer->fill(TicketingCustomer::enforceOnto($customer->exists ? $customer : null, $data['customer']))->save();
                 $customerId = $customer->id;
             }
 

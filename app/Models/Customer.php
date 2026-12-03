@@ -31,6 +31,12 @@ class Customer extends Model
         return $this->hasOne(OdpPort::class);
     }
 
+    /** The Ticketing customer with the same code; when present, name/phone/address are Ticketing's. */
+    public function ticketing(): HasOne
+    {
+        return $this->hasOne(TicketingCustomer::class, 'ticketing_id', 'customer_code');
+    }
+
     /**
      * How a cable route names the customer at its end (other cable ends show their code).
      */

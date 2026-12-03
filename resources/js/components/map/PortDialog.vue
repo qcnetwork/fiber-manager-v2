@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import type { OdpPort } from '@/types';
+import TicketingCustomerPicker from '@/components/TicketingCustomerPicker.vue';
+import type { OdpPort, TicketingCustomer } from '@/types';
 import { precisionWarning, resolveLocation } from '@/lib/coordinates';
 import { currentPosition } from '@/lib/http';
 import { useForm } from '@inertiajs/vue3';
-import { Crosshair, LoaderCircle, MapPinOff, TriangleAlert } from '@lucide/vue';
+import { Crosshair, Link2, LoaderCircle, MapPinOff, TriangleAlert, X } from '@lucide/vue';
 import { ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -35,6 +36,31 @@ const locating = ref(false);
 const locationError = ref('');
 const warning = ref<string | null>(null);
 const pasted = ref('');
+
+// ---- Customer from the Ticketing app: its name/phone/address/code are Ticketing's and locked here
+/** The customer is (or was just chosen as) a Ticketing customer. */
+const linked = ref(false);
+/** Chosen in this dialog, so the choice can still be undone. */
+const pickedHere = ref(false);
+const picking = ref(false);
+
+function pickTicketing(c: TicketingCustomer) {
+    form.customer.customer_code = c.ticketing_id;
+    form.customer.name = c.name;
+    form.customer.phone = c.phone ?? '';
+    form.customer.address = c.address ?? '';
+    // Ticketing's location only fills an empty one.
+    if (!form.customer.lat && !form.customer.lng && c.lat !== null && c.lng !== null) setLocation(c.lat, c.lng);
+    linked.value = true;
+    pickedHere.value = true;
+    picking.value = false;
+}
+
+function unpickTicketing() {
+    form.customer = { ...form.customer, customer_code: '', name: '', phone: '', address: '' };
+    linked.value = false;
+    pickedHere.value = false;
+}
 
 const form = useForm({
     status: 'kosong' as OdpPort['status'],
@@ -67,6 +93,9 @@ watch(
         pasted.value = '';
         locationError.value = '';
         warning.value = null;
+        linked.value = !!port.customer?.ticketing;
+        pickedHere.value = false;
+        picking.value = false;
         if (props.initial) {
             applyInitial(form, props.initial);
             form.customer = { ...emptyCustomer, ...((props.initial.customer as object | null) ?? {}) };
@@ -167,25 +196,50 @@ const { saveLabel } = useApproval();
                 </p>
 
                 <template v-if="form.status === 'terpakai' && !form.customer_unknown">
+                    <!-- Ticketing is the master of customer data: choose the customer from it when possible. -->
+                    <div
+                        v-if="linked"
+                        class="flex items-start gap-2 rounded-md border border-green-300 bg-green-50 p-2 text-xs text-green-900 dark:border-green-800 dark:bg-green-950 dark:text-green-100"
+                    >
+                        <Link2 class="mt-0.5 size-4 shrink-0" />
+                        <span class="flex-1">Data dari Ticketing. Nama, ID, HP dan alamat hanya bisa diubah di aplikasi Ticketing.</span>
+                        <Button
+                            v-if="pickedHere"
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="h-6 px-1.5"
+                            title="Batalkan pilihan"
+                            @click="unpickTicketing"
+                            ><X class="size-3.5"
+                        /></Button>
+                    </div>
+                    <template v-else>
+                        <TicketingCustomerPicker v-if="picking" :initial-query="form.customer.name" @pick="pickTicketing" />
+                        <Button type="button" variant="outline" size="sm" class="justify-self-start" @click="picking = !picking">
+                            <Link2 class="size-4" /> {{ picking ? 'Isi manual saja' : 'Ambil dari Ticketing' }}
+                        </Button>
+                    </template>
+
                     <div class="grid gap-1.5">
                         <Label for="c_name">Nama pelanggan</Label>
-                        <Input id="c_name" v-model="form.customer.name" required />
+                        <Input id="c_name" v-model="form.customer.name" required :readonly="linked" :class="linked && 'bg-muted'" />
                         <InputError :message="(form.errors as Record<string, string>)['customer.name']" />
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div class="grid gap-1.5">
                             <Label for="c_code">ID pelanggan</Label>
-                            <Input id="c_code" v-model="form.customer.customer_code" />
+                            <Input id="c_code" v-model="form.customer.customer_code" :readonly="linked" :class="linked && 'bg-muted'" />
                             <InputError :message="(form.errors as Record<string, string>)['customer.customer_code']" />
                         </div>
                         <div class="grid gap-1.5">
                             <Label for="c_phone">No. HP</Label>
-                            <Input id="c_phone" v-model="form.customer.phone" inputmode="tel" />
+                            <Input id="c_phone" v-model="form.customer.phone" inputmode="tel" :readonly="linked" :class="linked && 'bg-muted'" />
                         </div>
                     </div>
                     <div class="grid gap-1.5">
                         <Label for="c_address">Alamat</Label>
-                        <Input id="c_address" v-model="form.customer.address" />
+                        <Input id="c_address" v-model="form.customer.address" :readonly="linked" :class="linked && 'bg-muted'" />
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div class="grid gap-1.5">
