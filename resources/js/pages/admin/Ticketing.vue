@@ -8,7 +8,7 @@ import type { BreadcrumbItem, TicketingCustomer } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { watchDebounced } from '@vueuse/core';
 import { ChevronLeft, ChevronRight, ExternalLink, Link2, LoaderCircle, RefreshCw, TriangleAlert, X } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
 type Tab = 'belum-tertaut' | 'beda-lokasi' | 'beda-odp' | 'belum-dipasang';
 
@@ -116,9 +116,12 @@ function syncNow(full = false) {
 // ---- Linking a FiberMap customer to a Ticketing customer
 const linking = ref<UnlinkedRow | null>(null);
 const chosen = ref<TicketingCustomer | null>(null);
+const linkPanel = ref<InstanceType<typeof Card> | null>(null);
 function startLink(row: UnlinkedRow) {
     linking.value = row;
     chosen.value = null;
+    // On a phone the panel sits far above the row that was tapped.
+    nextTick(() => (linkPanel.value?.$el as HTMLElement | undefined)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 function confirmLink() {
     if (!linking.value || !chosen.value) return;
@@ -214,7 +217,9 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                 <Card class="py-0"
                     ><CardContent class="p-4">
                         <div class="text-xs text-muted-foreground">Belum tertaut</div>
-                        <div class="text-2xl font-semibold tabular-nums" :class="summary.unlinked > 0 && 'text-amber-600'">{{ summary.unlinked }}</div>
+                        <div class="text-2xl font-semibold tabular-nums" :class="summary.unlinked > 0 && 'text-amber-600'">
+                            {{ summary.unlinked }}
+                        </div>
                     </CardContent></Card
                 >
             </div>
@@ -252,7 +257,7 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
             <Input v-model="q" type="search" placeholder="Cari nama, kode, WA atau alamat…" aria-label="Cari" class="h-10 sm:max-w-sm" />
 
             <!-- Link panel -->
-            <Card v-if="linking" class="border-blue-300 py-0">
+            <Card v-if="linking" ref="linkPanel" class="scroll-mt-4 border-blue-300 py-0">
                 <CardContent class="flex flex-col gap-3 p-4">
                     <div class="flex items-start justify-between gap-2">
                         <div>
@@ -308,9 +313,9 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                                 </tr>
                                 <tr>
                                     <td class="py-1 pr-2 text-muted-foreground">Alamat</td>
-                                    <td class="py-1 pr-2 break-words">{{ linking.address ?? '—' }}</td>
+                                    <td class="py-1 pr-2 wrap-anywhere">{{ linking.address ?? '—' }}</td>
                                     <td
-                                        class="py-1 break-words"
+                                        class="py-1 wrap-anywhere"
                                         :class="differs(linking.address, chosen.address) && 'font-semibold text-blue-700 dark:text-blue-300'"
                                     >
                                         {{ chosen.address ?? '—' }}
@@ -335,16 +340,16 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                         <thead class="bg-muted/50 text-left text-xs text-muted-foreground">
                             <tr v-if="tab === 'belum-tertaut'">
                                 <th class="px-4 py-2 font-medium">Pelanggan FiberMap</th>
-                                <th class="px-4 py-2 font-medium">Kode</th>
-                                <th class="px-4 py-2 font-medium">ODP · port</th>
-                                <th class="px-4 py-2 font-medium">Area</th>
+                                <th class="hidden px-4 py-2 font-medium sm:table-cell">Kode</th>
+                                <th class="hidden px-4 py-2 font-medium sm:table-cell">ODP · port</th>
+                                <th class="hidden px-4 py-2 font-medium sm:table-cell">Area</th>
                                 <th />
                             </tr>
                             <tr v-else-if="tab === 'beda-lokasi'">
                                 <th class="px-4 py-2 font-medium">Pelanggan</th>
                                 <th class="px-4 py-2 text-right font-medium">Selisih</th>
-                                <th class="px-4 py-2 font-medium">Titik FiberMap (acuan)</th>
-                                <th class="px-4 py-2 font-medium">Titik Ticketing</th>
+                                <th class="hidden px-4 py-2 font-medium sm:table-cell">Titik FiberMap (acuan)</th>
+                                <th class="hidden px-4 py-2 font-medium sm:table-cell">Titik Ticketing</th>
                             </tr>
                             <tr v-else-if="tab === 'beda-odp'">
                                 <th class="px-4 py-2 font-medium">Pelanggan</th>
@@ -354,8 +359,8 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                             <tr v-else>
                                 <th class="px-4 py-2 font-medium">Pelanggan Ticketing</th>
                                 <th class="px-4 py-2 font-medium">ID</th>
-                                <th class="px-4 py-2 font-medium">WA</th>
-                                <th class="px-4 py-2 font-medium">Alamat</th>
+                                <th class="hidden px-4 py-2 font-medium sm:table-cell">WA</th>
+                                <th class="hidden px-4 py-2 font-medium sm:table-cell">Alamat</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y">
@@ -365,14 +370,20 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                                     :key="r.id"
                                     :class="linking?.id === r.id && 'bg-blue-50 dark:bg-blue-950'"
                                 >
-                                    <td class="px-4 py-2">
+                                    <td class="px-4 py-2 wrap-anywhere">
                                         <div class="font-medium">{{ r.name }}</div>
                                         <div class="text-xs text-muted-foreground">{{ [r.phone, r.address].filter(Boolean).join(' · ') }}</div>
+                                        <!-- On a phone the code, port and area columns are hidden; shown here instead. -->
+                                        <div class="mt-0.5 text-xs text-muted-foreground sm:hidden">
+                                            <span class="font-mono">{{ r.customer_code ?? 'tanpa kode' }}</span
+                                            ><template v-if="r.odp"> · {{ r.odp }} port {{ r.port }}</template
+                                            ><template v-if="r.area"> · {{ r.area }}</template>
+                                        </div>
                                     </td>
-                                    <td class="px-4 py-2 font-mono text-xs">{{ r.customer_code ?? '—' }}</td>
-                                    <td class="px-4 py-2 whitespace-nowrap">{{ r.odp ? `${r.odp} · ${r.port}` : '—' }}</td>
-                                    <td class="px-4 py-2">{{ r.area ?? '—' }}</td>
-                                    <td class="px-4 py-2 text-right">
+                                    <td class="hidden px-4 py-2 font-mono text-xs sm:table-cell">{{ r.customer_code ?? '—' }}</td>
+                                    <td class="hidden px-4 py-2 whitespace-nowrap sm:table-cell">{{ r.odp ? `${r.odp} · ${r.port}` : '—' }}</td>
+                                    <td class="hidden px-4 py-2 sm:table-cell">{{ r.area ?? '—' }}</td>
+                                    <td class="px-4 py-2 text-right align-top sm:align-middle">
                                         <Button size="sm" variant="outline" :disabled="!summary.ticketing" @click="startLink(r)"
                                             ><Link2 class="size-4" /> Tautkan</Button
                                         >
@@ -381,16 +392,32 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                             </template>
                             <template v-else-if="tab === 'beda-lokasi'">
                                 <tr v-for="r in rows.data as LocationRow[]" :key="r.id">
-                                    <td class="px-4 py-2">
+                                    <td class="px-4 py-2 wrap-anywhere">
                                         <div class="font-medium">{{ r.name }}</div>
                                         <div class="text-xs text-muted-foreground">
                                             {{ r.customer_code }}<template v-if="r.odp"> · {{ r.odp }}</template>
                                         </div>
+                                        <div class="mt-1 flex flex-wrap gap-x-3 text-xs sm:hidden">
+                                            <a
+                                                :href="mapsUrl(r.lat, r.lng)"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex items-center gap-1 py-1 text-blue-600 dark:text-blue-400"
+                                                >Titik FiberMap <ExternalLink class="size-3"
+                                            /></a>
+                                            <a
+                                                :href="mapsUrl(r.ticketing_lat, r.ticketing_lng)"
+                                                target="_blank"
+                                                rel="noopener"
+                                                class="inline-flex items-center gap-1 py-1 text-blue-600 dark:text-blue-400"
+                                                >Titik Ticketing <ExternalLink class="size-3"
+                                            /></a>
+                                        </div>
                                     </td>
-                                    <td class="px-4 py-2 text-right font-semibold whitespace-nowrap tabular-nums">
+                                    <td class="px-4 py-2 text-right align-top font-semibold whitespace-nowrap tabular-nums sm:align-middle">
                                         {{ formatDistance(r.distance_m) }}
                                     </td>
-                                    <td class="px-4 py-2">
+                                    <td class="hidden px-4 py-2 sm:table-cell">
                                         <a
                                             :href="mapsUrl(r.lat, r.lng)"
                                             target="_blank"
@@ -399,7 +426,7 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                                             >{{ r.lat.toFixed(6) }}, {{ r.lng.toFixed(6) }} <ExternalLink class="size-3"
                                         /></a>
                                     </td>
-                                    <td class="px-4 py-2">
+                                    <td class="hidden px-4 py-2 sm:table-cell">
                                         <a
                                             :href="mapsUrl(r.ticketing_lat, r.ticketing_lng)"
                                             target="_blank"
@@ -412,24 +439,29 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                             </template>
                             <template v-else-if="tab === 'beda-odp'">
                                 <tr v-for="r in rows.data as NetworkRow[]" :key="r.id">
-                                    <td class="px-4 py-2">
+                                    <td class="px-4 py-2 wrap-anywhere">
                                         <div class="font-medium">{{ r.name }}</div>
                                         <div class="text-xs text-muted-foreground">{{ r.customer_code }}</div>
                                     </td>
-                                    <td class="px-4 py-2 font-medium whitespace-nowrap">
+                                    <td class="px-4 py-2 font-medium sm:whitespace-nowrap">
                                         {{ r.odp ? `${r.odp} · port ${r.port}` : 'Belum di port ODP' }}
                                     </td>
-                                    <td class="px-4 py-2 whitespace-nowrap text-amber-700 dark:text-amber-300">
+                                    <td class="px-4 py-2 text-amber-700 sm:whitespace-nowrap dark:text-amber-300">
                                         {{ r.ticketing_odp ? `${r.ticketing_odp} · port ${r.ticketing_port ?? '?'}` : 'Kosong' }}
                                     </td>
                                 </tr>
                             </template>
                             <template v-else>
                                 <tr v-for="r in rows.data as TicketingCustomer[]" :key="r.ticketing_id">
-                                    <td class="px-4 py-2 font-medium">{{ r.name }}</td>
-                                    <td class="px-4 py-2 font-mono text-xs">{{ r.ticketing_id }}</td>
-                                    <td class="px-4 py-2 whitespace-nowrap">{{ r.phone ?? '—' }}</td>
-                                    <td class="px-4 py-2 break-words">{{ r.address ?? '—' }}</td>
+                                    <td class="px-4 py-2 wrap-anywhere">
+                                        <div class="font-medium">{{ r.name }}</div>
+                                        <div class="text-xs text-muted-foreground sm:hidden">
+                                            {{ [r.phone, r.address].filter(Boolean).join(' · ') || '—' }}
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-2 align-top font-mono text-xs sm:align-middle">{{ r.ticketing_id }}</td>
+                                    <td class="hidden px-4 py-2 whitespace-nowrap sm:table-cell">{{ r.phone ?? '—' }}</td>
+                                    <td class="hidden px-4 py-2 wrap-anywhere sm:table-cell">{{ r.address ?? '—' }}</td>
                                 </tr>
                             </template>
                         </tbody>
