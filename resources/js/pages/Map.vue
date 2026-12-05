@@ -20,6 +20,7 @@ import OltPortDialog from '@/components/map/OltPortDialog.vue';
 import PopForm from '@/components/map/PopForm.vue';
 import PopPanel from '@/components/map/PopPanel.vue';
 import PortDialog from '@/components/map/PortDialog.vue';
+import TicketPanel from '@/components/map/TicketPanel.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -28,6 +29,7 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { isUrl, parseCoordinates, precisionWarning, resolveLocation } from '@/lib/coordinates';
 import { currentPosition, getJson } from '@/lib/http';
 import { cableTypes } from '@/lib/leaflet';
+import { emptyTicketFilter, incidentMatches, ticketFilterActive, ticketMatches, type TicketFilter } from '@/lib/tickets';
 import type {
     Area,
     AssetKind,
@@ -45,6 +47,7 @@ import type {
     JointDetail,
     JointMarker,
     LatLng,
+    LiveTickets,
     MapItemKind,
     NearestOdp,
     Odc,
@@ -78,8 +81,9 @@ import {
     Radar,
     Search,
     Spline,
+    Ticket,
 } from '@lucide/vue';
-import { useDebounceFn, useFullscreen } from '@vueuse/core';
+import { useDebounceFn, useDocumentVisibility, useFullscreen, useIntervalFn } from '@vueuse/core';
 import { computed, onMounted, provide, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -167,6 +171,53 @@ async function loadCustomers() {
 }
 watch([showCustomers, () => filters.value.area_id], loadCustomers);
 
+// ---- Live tickets from Ticketing: polled every minute while the layer or the list is shown and the tab is visible.
+const TICKET_POLL_MS = 60_000;
+const showTickets = ref(props.mapLayers.tickets ?? true);
+const liveTickets = ref<LiveTickets | null>(null);
+const ticketsLoading = ref(false);
+const ticketsNow = ref(Date.now());
+const visibility = useDocumentVisibility();
+const wantTickets = () => (showTickets.value || mode.value === 'tickets') && visibility.value === 'visible';
+
+async function loadTickets() {
+    if (ticketsLoading.value) return;
+    ticketsLoading.value = true;
+    try {
+        liveTickets.value = await getJson<LiveTickets>(route('map.tickets'));
+    } catch {
+        // Keep what is shown; the next poll tries again.
+    } finally {
+        ticketsLoading.value = false;
+        ticketsNow.value = Date.now();
+    }
+}
+useIntervalFn(() => {
+    ticketsNow.value = Date.now();
+    if (wantTickets()) loadTickets();
+}, TICKET_POLL_MS);
+// Back on the tab, or the layer switched on: refresh straight away when the data is older than a poll.
+watch([visibility, showTickets], () => {
+    const age = liveTickets.value?.fetched_at ? Date.now() - new Date(liveTickets.value.fetched_at).getTime() : Infinity;
+    if (wantTickets() && age >= TICKET_POLL_MS) loadTickets();
+});
+onMounted(() => {
+    if (wantTickets()) loadTickets();
+});
+const openTicketCount = computed(() => liveTickets.value?.tickets.length ?? 0);
+
+// The list's filter also decides what the map shows; it stays while the list is closed (the Tiket button says so).
+const ticketFilter = ref<TicketFilter>(emptyTicketFilter());
+const filteredTickets = computed(() => (liveTickets.value?.tickets ?? []).filter((t) => ticketMatches(t, ticketFilter.value)));
+const filteredIncidents = computed(() => (liveTickets.value?.incidents ?? []).filter((g) => incidentMatches(g, ticketFilter.value)));
+const ticketsFiltered = computed(() => ticketFilterActive(ticketFilter.value));
+
+function startTickets() {
+    closePanel();
+    mode.value = 'tickets';
+    if (!liveTickets.value) loadTickets();
+}
+
 const mapCenter = ref<[number, number]>(view.center);
 
 function onBounds(bbox: string, center: [number, number], newZoom: number) {
@@ -182,7 +233,7 @@ function onBounds(bbox: string, center: [number, number], newZoom: number) {
 }
 
 // ---- Side panel state
-type Mode = 'idle' | 'detail' | 'form' | 'nearest' | 'cable' | 'customer-form' | 'pop-form' | 'draft';
+type Mode = 'idle' | 'detail' | 'form' | 'nearest' | 'cable' | 'customer-form' | 'pop-form' | 'draft' | 'tickets';
 const mode = ref<Mode>('idle');
 const selected = ref<{ kind: MapItemKind; id: number } | null>(null);
 const popDetail = ref<Pop | null>(null);
@@ -987,8 +1038,12 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         :center="view.center"
                         :zoom="view.zoom"
                         :layers="mapLayers"
+                        :tickets="filteredTickets"
+                        :incidents="filteredIncidents"
+                        :odp-alerts="liveTickets?.odp_alerts ?? []"
                         @bounds="onBounds"
                         @customers-toggle="(on) => (showCustomers = on)"
+                        @tickets-toggle="(on) => (showTickets = on)"
                         @select="onMapSelect"
                         @click="onMapClick"
                         @pick-move="(lat, lng) => (pick = { lat, lng })"
@@ -1124,6 +1179,23 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                             <Button size="sm" variant="secondary" class="h-10 border shadow-sm" @click="startNearest"
                                 ><Radar class="size-4" /> Terdekat</Button
                             >
+                            <Button
+                                size="sm"
+                                variant="secondary"
+                                class="h-10 border shadow-sm"
+                                title="Tiket berjalan dari Ticketing"
+                                @click="startTickets"
+                            >
+                                <Ticket class="size-4" /> Tiket
+                                <span
+                                    v-if="openTicketCount"
+                                    class="rounded-full bg-red-600 px-1.5 text-[11px] leading-4 font-semibold text-white tabular-nums"
+                                    :title="
+                                        ticketsFiltered ? `${filteredTickets.length} dari ${openTicketCount} tiket tampil (filter aktif)` : undefined
+                                    "
+                                    >{{ ticketsFiltered ? `${filteredTickets.length}/${openTicketCount}` : openTicketCount }}</span
+                                >
+                            </Button>
                             <Button
                                 size="sm"
                                 variant="secondary"
@@ -1393,6 +1465,22 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         @edit="editDraft(selectedDraft)"
                         @discard="discardDraft(selectedDraft)"
                         @changed="loadDrafts"
+                    />
+
+                    <TicketPanel
+                        v-else-if="mode === 'tickets'"
+                        v-model:filter="ticketFilter"
+                        :data="liveTickets"
+                        :loading="ticketsLoading"
+                        :now="ticketsNow"
+                        @open="
+                            (number) => {
+                                sheetExpanded = false;
+                                mapRef?.openTicket(number);
+                            }
+                        "
+                        @refresh="loadTickets"
+                        @close="closePanel"
                     />
 
                     <NearestPanel

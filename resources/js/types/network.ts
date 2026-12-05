@@ -224,6 +224,76 @@ export interface TicketingCustomer {
     lng: number | null;
 }
 
+/** Who handles a live ticket now, derived from its Ticketing status on the server. */
+export type TicketStage = 'cs' | 'noc' | 'teknisi' | 'gamas' | 'pending' | 'lain';
+
+/** A Ticketing ticket still in progress (map layer "Tiket berjalan"); FiberMap fields are null when not linked. */
+export interface LiveTicket {
+    number: string;
+    kind: 'GANGGUAN' | 'PSB';
+    status: string;
+    status_label: string;
+    stage: TicketStage;
+    queued: boolean;
+    /** The crew pressed "Mulai Perbaikan" in Ticketing (arrived) and is still working. */
+    on_site: boolean;
+    on_site_since: string | null;
+    priority: string | null;
+    category: string | null;
+    complaint: string | null;
+    incident: string | null;
+    helpdesk: string | null;
+    technicians: string[];
+    customer_code: string | null;
+    customer_name: string | null;
+    address: string | null;
+    lat: number | null;
+    lng: number | null;
+    ticketing_odp: string | null;
+    created_at: string | null;
+    updated_at: string | null;
+    customer_id: number | null;
+    odp_id: number | null;
+    odp: string | null;
+    port: number | null;
+}
+
+/** A gamas (mass outage), placed at the middle of its tickets. */
+export interface LiveIncident {
+    number: string;
+    title: string;
+    area: string | null;
+    cause: string | null;
+    status: string;
+    status_label: string;
+    on_site: boolean;
+    on_site_since: string | null;
+    ticket_count: number;
+    technicians: string[];
+    estimated_resolved_at: string | null;
+    created_at: string | null;
+    tickets: string[];
+    lat: number | null;
+    lng: number | null;
+}
+
+/** A FiberMap ODP with several open gangguan tickets: a hint the fault is at the ODP or upstream. */
+export interface OdpAlert {
+    odp_id: number;
+    code: string;
+    count: number;
+}
+
+export interface LiveTickets {
+    configured: boolean;
+    fetched_at: string | null;
+    stale: boolean;
+    error: string | null;
+    tickets: LiveTicket[];
+    incidents: LiveIncident[];
+    odp_alerts: OdpAlert[];
+}
+
 export interface CustomerMarker {
     id: number;
     name: string;
