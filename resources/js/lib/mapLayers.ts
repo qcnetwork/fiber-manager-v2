@@ -9,6 +9,7 @@ export interface MapLayerPrefs {
     links: boolean;
     customers: boolean;
     cluster: boolean;
+    tickets: boolean;
 }
 
 export type MapLayerToggle = Exclude<keyof MapLayerPrefs, 'base'>;
@@ -23,4 +24,5 @@ export const mapLayerToggles: { key: MapLayerToggle; label: string; description:
     { key: 'links', label: 'Garis bantu', description: 'Garis lurus ODC → ODP.' },
     { key: 'customers', label: 'Pelanggan', description: 'Titik pelanggan, tampil saat peta diperbesar.' },
     { key: 'cluster', label: 'Kelompokkan ODP', description: 'ODP yang berdekatan digabung jadi satu lingkaran berangka.' },
+    { key: 'tickets', label: 'Tiket berjalan', description: 'Tiket gangguan, PSB dan gamas yang masih berjalan di Ticketing.' },
 ];

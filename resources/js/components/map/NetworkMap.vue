@@ -13,7 +13,21 @@ import L, {
     popIcon,
     vertexIcon,
 } from '@/lib/leaflet';
-import type { CableEndKind, CableLine, CustomerMarker, JointMarker, LatLng, MapItemKind, OdcMarker, OdpMarker, PopMarker } from '@/types';
+import type {
+    CableEndKind,
+    CableLine,
+    CustomerMarker,
+    JointMarker,
+    LatLng,
+    LiveIncident,
+    LiveTicket,
+    MapItemKind,
+    OdcMarker,
+    OdpAlert,
+    OdpMarker,
+    PopMarker,
+} from '@/types';
+import { incidentIcon, kindLabels, onSiteFor, stageLabels, stageSvg, ticketAge, ticketIcon, GAMAS_COLOR, KIND_COLORS } from '@/lib/tickets';
 import { endLabel, jointTypes } from '@/lib/cables';
 import type { MapLayerPrefs, MapLayerToggle } from '@/lib/mapLayers';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -47,6 +61,11 @@ const props = defineProps<{
     joints?: JointMarker[];
     /** Layers ticked when the map opens (the user's Pengaturan → Peta); built-in defaults when absent. */
     layers?: MapLayerPrefs;
+    /** Tickets in progress in Ticketing; only the network map passes them (adds the "Tiket berjalan" layer). */
+    tickets?: LiveTicket[];
+    incidents?: LiveIncident[];
+    /** ODPs with several open gangguan tickets, ringed in red. */
+    odpAlerts?: OdpAlert[];
 }>();
 
 const DEFAULT_ON: Record<MapLayerToggle, boolean> = {
@@ -58,6 +77,7 @@ const DEFAULT_ON: Record<MapLayerToggle, boolean> = {
     links: false,
     customers: false,
     cluster: true,
+    tickets: true,
 };
 
 const emit = defineEmits<{
@@ -73,6 +93,7 @@ const emit = defineEmits<{
     draftInsert: [index: number, lat: number, lng: number, link: DraftLink | null];
     draftRemove: [index: number];
     customersToggle: [visible: boolean];
+    ticketsToggle: [visible: boolean];
 }>();
 
 const el = ref<HTMLDivElement>();
@@ -131,6 +152,11 @@ const customerLayer = L.layerGroup();
 // Same canvas as the cables: with two canvases stacked, the top one swallows every click meant for the other.
 const customerRenderer = cableRenderer;
 const customerFocusLayer = L.layerGroup();
+// Live tickets, gamas and the red rings on ODPs with several open tickets.
+const ticketMarkerGroup = L.layerGroup();
+const odpAlertGroup = L.layerGroup();
+const ticketLayer = L.layerGroup([odpAlertGroup, ticketMarkerGroup]);
+const ticketMarkers = new Map<string, L.Marker>();
 let myLocation: L.CircleMarker | null = null;
 
 const isSelected = (kind: MapItemKind, id: number) => props.selected?.kind === kind && props.selected.id === id;
@@ -350,6 +376,122 @@ function renderCustomerFocus() {
     );
 }
 
+function ticketPopup(t: LiveTicket): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'flex max-w-[260px] flex-col gap-1 text-[13px]';
+    const color = KIND_COLORS[t.kind];
+    const people = [t.technicians.length ? `Teknisi: ${t.technicians.join(', ')}` : null, t.helpdesk ? `Helpdesk: ${t.helpdesk}` : null]
+        .filter(Boolean)
+        .map((line) => escapeHtml(line!))
+        .join('<br>');
+    const network = t.odp
+        ? `FiberMap: <b>${escapeHtml(t.odp)}</b>${t.port ? ` port ${t.port}` : ''}`
+        : t.ticketing_odp
+          ? `ODP di Ticketing: ${escapeHtml(t.ticketing_odp)}`
+          : '';
+    box.innerHTML =
+        `<div class="flex items-center gap-1.5"><span class="inline-flex size-5 items-center justify-center rounded-full text-white" style="background:${color}">${stageSvg(t.stage, 12)}</span>` +
+        `<b>${escapeHtml(t.number)}</b><span class="text-xs text-gray-500">${kindLabels[t.kind]}</span></div>` +
+        `<div><span class="font-medium" style="color:${color}">${escapeHtml(t.status_label)}</span> · ${stageLabels[t.stage]}${t.priority === 'TINGGI' ? ' · <b class="text-red-600">Prioritas tinggi</b>' : ''}</div>` +
+        `<div class="font-medium">${escapeHtml(t.customer_name ?? 'Tanpa nama')}${t.customer_code ? ` <span class="font-mono text-xs text-gray-500">${escapeHtml(t.customer_code)}</span>` : ''}</div>` +
+        (t.category || t.complaint
+            ? `<div class="text-gray-600">${t.category ? `<b>${escapeHtml(t.category)}</b>` : ''}${t.category && t.complaint ? ': ' : ''}${escapeHtml(t.complaint ?? '')}</div>`
+            : '') +
+        (t.on_site ? `<div class="font-medium text-green-700">● ${escapeHtml(onSiteFor(t.on_site_since))}</div>` : '') +
+        (t.incident ? `<div style="color:${GAMAS_COLOR}">Bagian dari gamas <b>${escapeHtml(t.incident)}</b></div>` : '') +
+        (people ? `<div class="text-xs text-gray-600">${people}</div>` : '') +
+        (network ? `<div class="text-xs">${network}</div>` : '') +
+        `<div class="text-xs text-gray-500">Dibuat ${escapeHtml(ticketAge(t.created_at))}</div>`;
+
+    if (t.customer_id) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mt-1 rounded border border-gray-300 px-2 py-1 text-left text-xs font-medium hover:bg-gray-100';
+        button.textContent = 'Buka pelanggan di FiberMap';
+        button.addEventListener('click', () => {
+            map.closePopup();
+            emit('select', 'customer', t.customer_id!);
+        });
+        box.appendChild(button);
+    }
+    return box;
+}
+
+/** Several tickets at one spot (a customer with two tickets) are spread on a small circle, so each stays clickable. */
+const SPREAD_PX = 18;
+
+function renderTickets() {
+    // A poll redraws every marker: reopen the popup that was open, so it doesn't vanish each minute.
+    let openNumber: string | null = null;
+    ticketMarkers.forEach((marker, number) => {
+        if (marker.isPopupOpen()) openNumber = number;
+    });
+    ticketMarkerGroup.clearLayers();
+    ticketMarkers.clear();
+
+    for (const incident of props.incidents ?? []) {
+        if (incident.lat === null || incident.lng === null) continue;
+        const marker = L.marker([incident.lat, incident.lng], { icon: incidentIcon(incident.ticket_count, incident.on_site), zIndexOffset: 2600 })
+            .bindTooltip(`<b>Gamas ${escapeHtml(incident.number)}</b><br>${escapeHtml(incident.title)}`, { direction: 'top', offset: [0, -18] })
+            .bindPopup(
+                `<div class="flex max-w-[260px] flex-col gap-1 text-[13px]"><b style="color:${GAMAS_COLOR}">Gamas ${escapeHtml(incident.number)}</b>` +
+                    `<div class="font-medium">${escapeHtml(incident.title)}</div>` +
+                    `<div>${escapeHtml(incident.status_label)} · ${incident.ticket_count} tiket</div>` +
+                    (incident.on_site ? `<div class="font-medium text-green-700">${escapeHtml(onSiteFor(incident.on_site_since))}</div>` : '') +
+                    (incident.cause ? `<div class="text-gray-600">Penyebab: ${escapeHtml(incident.cause)}</div>` : '') +
+                    (incident.technicians.length
+                        ? `<div class="text-xs text-gray-600">Teknisi: ${escapeHtml(incident.technicians.join(', '))}</div>`
+                        : '') +
+                    `<div class="text-xs text-gray-500">Dibuat ${escapeHtml(ticketAge(incident.created_at))}</div></div>`,
+            )
+            .addTo(ticketMarkerGroup);
+        ticketMarkers.set(incident.number, marker);
+    }
+
+    const atSpot = new Map<string, LiveTicket[]>();
+    for (const t of props.tickets ?? []) {
+        if (t.lat === null || t.lng === null) continue;
+        const key = `${t.lat.toFixed(5)},${t.lng.toFixed(5)}`;
+        atSpot.set(key, [...(atSpot.get(key) ?? []), t]);
+    }
+    for (const group of atSpot.values()) {
+        group.forEach((t, i) => {
+            const offset: [number, number] =
+                group.length > 1
+                    ? [Math.cos((2 * Math.PI * i) / group.length) * SPREAD_PX, Math.sin((2 * Math.PI * i) / group.length) * SPREAD_PX]
+                    : [0, 0];
+            const marker = L.marker([t.lat!, t.lng!], { icon: ticketIcon(t, false, offset), zIndexOffset: 2500, bubblingMouseEvents: false })
+                .bindTooltip(`<b>${escapeHtml(t.number)}</b> · ${escapeHtml(t.status_label)}<br>${escapeHtml(t.customer_name ?? '')}`, {
+                    direction: 'top',
+                    offset: [offset[0], offset[1] - 14],
+                })
+                .bindPopup(() => ticketPopup(t), { maxWidth: 280, offset: [offset[0], offset[1]] })
+                .addTo(ticketMarkerGroup);
+            ticketMarkers.set(t.number, marker);
+        });
+    }
+
+    if (openNumber) ticketMarkers.get(openNumber)?.openPopup();
+}
+
+/** Red ring around ODPs in view with several open gangguan tickets: the fault may be at the ODP or upstream. */
+function renderOdpAlerts() {
+    odpAlertGroup.clearLayers();
+    const odps = new Map(props.odps.map((odp) => [odp.id, odp]));
+    for (const alert of props.odpAlerts ?? []) {
+        const odp = odps.get(alert.odp_id);
+        if (!odp) continue;
+        L.circleMarker([odp.lat, odp.lng], {
+            radius: 17,
+            color: '#dc2626',
+            weight: 3,
+            fill: false,
+            interactive: false,
+            className: 'odp-alert-ring',
+        }).addTo(odpAlertGroup);
+    }
+}
+
 function renderDraft() {
     draftLayer.clearLayers();
     const path = props.draft;
@@ -546,15 +688,21 @@ onMounted(() => {
         if (start('customers')) customerLayer.addTo(map);
         overlays.Pelanggan = customerLayer;
     }
+    if (props.tickets) {
+        if (start('tickets')) ticketLayer.addTo(map);
+        overlays['Tiket berjalan'] = ticketLayer;
+    }
     overlays['Kelompokkan ODP'] = clusterToggle;
     if (clusterOdps) clusterToggle.addTo(map);
     L.control.layers(layers, overlays, { position: 'topright' }).addTo(map);
     map.on('overlayadd', (e) => {
         if (e.layer === customerLayer) emit('customersToggle', true);
+        if (e.layer === ticketLayer) emit('ticketsToggle', true);
         if (e.layer === clusterToggle) setClusterOdps(true);
     });
     map.on('overlayremove', (e) => {
         if (e.layer === customerLayer) emit('customersToggle', false);
+        if (e.layer === ticketLayer) emit('ticketsToggle', false);
         if (e.layer === clusterToggle) setClusterOdps(false);
     });
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
@@ -593,8 +741,23 @@ watch(() => props.pick, renderPick, { deep: true });
 watch(() => props.nearest, renderNearest);
 watch(() => props.customers, renderCustomers);
 watch(() => props.customerFocus, renderCustomerFocus);
+// Kept apart: the ODP list reloads on every pan, which must not close an open ticket popup.
+watch([() => props.tickets, () => props.incidents], renderTickets);
+watch([() => props.odpAlerts, () => props.odps], renderOdpAlerts);
 
 defineExpose({
+    /** Flies to a ticket or gamas marker (switching the layer on) and opens its popup. */
+    openTicket(number: string) {
+        const marker = ticketMarkers.get(number);
+        if (!marker) return;
+        if (!map.hasLayer(ticketLayer)) {
+            ticketLayer.addTo(map);
+            emit('ticketsToggle', true);
+        }
+        const z = Math.max(map.getZoom(), 17);
+        map.once('moveend', () => marker.openPopup());
+        map.flyTo(marker.getLatLng(), z, { duration: 0.6 });
+    },
     flyTo(lat: number, lng: number, zoom?: number) {
         const z = Math.max(zoom ?? map.getZoom(), 17);
         let target = L.latLng(lat, lng);

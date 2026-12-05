@@ -21,6 +21,7 @@ final class MapLayers
         'links' => false,
         'customers' => false,
         'cluster' => true,
+        'tickets' => true,
     ];
 
     /**

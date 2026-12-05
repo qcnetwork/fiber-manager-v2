@@ -66,6 +66,44 @@ class TicketingApi
         } while ($page++ < $result['last_page']);
     }
 
+    /**
+     * Every ticket (gangguan and PSB) still in progress.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function openTickets(): array
+    {
+        return iterator_to_array($this->eachPage('/tickets', ['open' => 1]), false);
+    }
+
+    /**
+     * Every gamas (mass outage) not yet resolved.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function openIncidents(): array
+    {
+        return iterator_to_array($this->eachPage('/incidents', ['open' => 1]), false);
+    }
+
+    /**
+     * Every record of a paginated list endpoint.
+     *
+     * @return Generator<int, array<string, mixed>>
+     */
+    private function eachPage(string $path, array $query): Generator
+    {
+        $page = 1;
+        do {
+            $response = $this->get($path, [...$query, 'page' => $page, 'per_page' => self::PER_PAGE]);
+            $data = $response->json('data');
+            if (! is_array($data)) {
+                throw new TicketingApiException('Respons Ticketing tidak berisi data.', $response->status());
+            }
+            yield from array_values(array_filter($data, 'is_array'));
+        } while ($page++ < max(1, (int) $response->json('meta.last_page', 1)));
+    }
+
     private function http(): PendingRequest
     {
         return Http::baseUrl(rtrim((string) config('services.ticketing.url'), '/'))
