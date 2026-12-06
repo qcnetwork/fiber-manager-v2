@@ -25,6 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { PHOTO_DRAFTS } from '@/composables/useApproval';
+import { useLiveTickets } from '@/composables/useLiveTickets';
 import AppLayout from '@/layouts/AppLayout.vue';
 import { isUrl, parseCoordinates, precisionWarning, resolveLocation } from '@/lib/coordinates';
 import { currentPosition, getJson } from '@/lib/http';
@@ -47,7 +48,6 @@ import type {
     JointDetail,
     JointMarker,
     LatLng,
-    LiveTickets,
     MapItemKind,
     NearestOdp,
     Odc,
@@ -83,8 +83,8 @@ import {
     Spline,
     Ticket,
 } from '@lucide/vue';
-import { useDebounceFn, useDocumentVisibility, useFullscreen, useIntervalFn } from '@vueuse/core';
-import { computed, onMounted, provide, ref, watch } from 'vue';
+import { useDebounceFn, useFullscreen, useMediaQuery } from '@vueuse/core';
+import { computed, nextTick, onMounted, provide, ref, watch } from 'vue';
 
 const props = defineProps<{
     areas: Area[];
@@ -172,38 +172,25 @@ async function loadCustomers() {
 watch([showCustomers, () => filters.value.area_id], loadCustomers);
 
 // ---- Live tickets from Ticketing: polled every minute while the layer or the list is shown and the tab is visible.
-const TICKET_POLL_MS = 60_000;
-const showTickets = ref(props.mapLayers.tickets ?? true);
-const liveTickets = ref<LiveTickets | null>(null);
-const ticketsLoading = ref(false);
-const ticketsNow = ref(Date.now());
-const visibility = useDocumentVisibility();
-const wantTickets = () => (showTickets.value || mode.value === 'tickets') && visibility.value === 'visible';
-
-async function loadTickets() {
-    if (ticketsLoading.value) return;
-    ticketsLoading.value = true;
-    try {
-        liveTickets.value = await getJson<LiveTickets>(route('map.tickets'));
-    } catch {
-        // Keep what is shown; the next poll tries again.
-    } finally {
-        ticketsLoading.value = false;
-        ticketsNow.value = Date.now();
-    }
+// A link from the monitoring page (?ticket=…) switches the layer on and opens that ticket once it is drawn.
+const linkedTicket = new URL(page.url, window.location.origin).searchParams.get('ticket');
+const showTickets = ref(!!linkedTicket || (props.mapLayers.tickets ?? true));
+const {
+    data: liveTickets,
+    loading: ticketsLoading,
+    now: ticketsNow,
+    load: loadTickets,
+    refreshIfOld: refreshTickets,
+} = useLiveTickets(() => showTickets.value || mode.value === 'tickets');
+watch(showTickets, refreshTickets);
+if (linkedTicket) {
+    const stop = watch(liveTickets, async (data) => {
+        if (!data) return;
+        stop();
+        await nextTick();
+        mapRef.value?.openTicket(linkedTicket);
+    });
 }
-useIntervalFn(() => {
-    ticketsNow.value = Date.now();
-    if (wantTickets()) loadTickets();
-}, TICKET_POLL_MS);
-// Back on the tab, or the layer switched on: refresh straight away when the data is older than a poll.
-watch([visibility, showTickets], () => {
-    const age = liveTickets.value?.fetched_at ? Date.now() - new Date(liveTickets.value.fetched_at).getTime() : Infinity;
-    if (wantTickets() && age >= TICKET_POLL_MS) loadTickets();
-});
-onMounted(() => {
-    if (wantTickets()) loadTickets();
-});
 const openTicketCount = computed(() => liveTickets.value?.tickets.length ?? 0);
 
 // The list's filter also decides what the map shows; it stays while the list is closed (the Tiket button says so).
@@ -995,6 +982,9 @@ const sheetExpanded = ref(false);
 
 // ---- Clear map: hide the toolbar, and/or use the browser's full screen (hides its address bar on phones)
 const toolbarHidden = ref(false);
+// On phones the open bottom sheet covers the toolbar; elsewhere it stays on the map (at the bottom when the map is narrow).
+const isPhone = useMediaQuery('(max-width: 767px)');
+const toolbarOnMap = computed(() => !toolbarHidden.value && !(panelOpen.value && isPhone.value));
 watch(toolbarHidden, (hidden) => {
     if (hidden) {
         query.value = '';
@@ -1018,8 +1008,9 @@ watch([mode, selected], () => (sheetExpanded.value = false));
         <div class="relative min-h-[480px] flex-1">
             <!-- Fixed to the content area so only the panel scrolls, not the page. -->
             <div class="absolute inset-0 flex overflow-hidden md:rounded-b-xl">
-                <!-- Map -->
-                <div class="relative flex-1">
+                <!-- Map: the overlays below lay out by its width (container queries), not the window's, so a split screen
+                     or an open panel gets the compact phone toolbar instead of buttons piling up. -->
+                <div class="@container/map relative min-w-0 flex-1">
                     <NetworkMap
                         ref="mapRef"
                         :odcs="mapOdcs"
@@ -1084,7 +1075,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <!-- Technician: drafts not sent yet. Top on phones (the toolbar is at the bottom), bottom centre on desktop. -->
                     <div
                         v-if="ownDrafts && draftItems.length && mode !== 'cable'"
-                        class="pointer-events-none absolute top-14 left-1/2 z-20 w-[calc(100%-1rem)] max-w-sm -translate-x-1/2 md:top-auto md:bottom-8"
+                        class="pointer-events-none absolute top-14 left-1/2 z-20 w-[calc(100%-1rem)] max-w-sm -translate-x-1/2 @2xl/map:top-auto @2xl/map:bottom-8"
                         :class="panelOpen && 'max-md:hidden'"
                     >
                         <DraftBar :items="draftItems" @focus="focusDraft" />
@@ -1094,48 +1085,48 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <Button
                         v-if="toolbarHidden"
                         variant="secondary"
-                        class="absolute right-3 bottom-[calc(env(safe-area-inset-bottom)+1.75rem)] z-10 h-11 rounded-full border px-4 shadow-lg md:top-2 md:right-auto md:bottom-auto md:left-14 md:h-10 md:rounded-md md:shadow-sm"
+                        class="absolute right-3 bottom-[calc(env(safe-area-inset-bottom)+1.75rem)] z-10 h-11 rounded-full border px-4 shadow-lg @2xl/map:top-2 @2xl/map:right-auto @2xl/map:bottom-auto @2xl/map:left-14 @2xl/map:h-10 @2xl/map:rounded-md @2xl/map:shadow-sm"
                         :class="panelOpen && 'max-md:hidden'"
                         title="Tampilkan pencarian dan menu"
                         @click="toolbarHidden = false"
                     >
-                        <ChevronUp class="size-4 md:hidden" />
-                        <Eye class="size-4 max-md:hidden" />
+                        <ChevronUp class="size-4 @2xl/map:hidden" />
+                        <Eye class="size-4 @max-2xl/map:hidden" />
                         Menu
                     </Button>
 
                     <!-- Toolbar: docked at the bottom on phones (within thumb reach), along the top on desktop -->
                     <div
                         v-show="!toolbarHidden"
-                        class="pointer-events-none absolute inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] z-10 flex flex-col-reverse gap-2 md:inset-x-auto md:top-2 md:right-14 md:bottom-auto md:left-14 md:flex-row md:flex-wrap md:items-start"
+                        class="pointer-events-none absolute inset-x-2 bottom-[calc(env(safe-area-inset-bottom)+1.5rem)] z-10 flex flex-col-reverse gap-2 @2xl/map:inset-x-auto @2xl/map:top-2 @2xl/map:right-14 @2xl/map:bottom-auto @2xl/map:left-14 @2xl/map:flex-row @2xl/map:flex-wrap @2xl/map:items-start"
                         :class="panelOpen && 'max-md:hidden'"
                     >
-                        <div class="pointer-events-auto relative flex w-full gap-2 md:max-w-80">
+                        <div class="pointer-events-auto relative flex w-full gap-2 @2xl/map:max-w-80">
                             <div class="relative min-w-0 flex-1">
-                                <Search class="absolute top-3.5 left-3 size-4 text-muted-foreground md:top-3 md:left-2.5" />
+                                <Search class="absolute top-3.5 left-3 size-4 text-muted-foreground @2xl/map:top-3 @2xl/map:left-2.5" />
                                 <Input
                                     v-model="query"
                                     type="search"
                                     enterkeyhint="search"
                                     placeholder="Kode, nama, alamat, catatan, koordinat, link Maps…"
-                                    class="h-11 rounded-full bg-background pl-9 text-base shadow-lg md:h-10 md:rounded-md md:pl-8 md:text-sm md:shadow-sm"
+                                    class="h-11 rounded-full bg-background pl-9 text-base shadow-lg @2xl/map:h-10 @2xl/map:rounded-md @2xl/map:pl-8 @2xl/map:text-sm @2xl/map:shadow-sm"
                                     @keydown.enter="queryIsLocation && nearestFromQuery()"
                                 />
                             </div>
                             <Button
                                 variant="secondary"
                                 size="icon"
-                                class="size-11 shrink-0 rounded-full border shadow-lg md:size-10 md:rounded-md md:shadow-sm"
+                                class="size-11 shrink-0 rounded-full border shadow-lg @2xl/map:size-10 @2xl/map:rounded-md @2xl/map:shadow-sm"
                                 title="Sembunyikan menu (peta penuh)"
                                 @click="toolbarHidden = true"
                             >
-                                <ChevronDown class="size-5 md:hidden" />
-                                <EyeOff class="size-4 max-md:hidden" />
+                                <ChevronDown class="size-5 @2xl/map:hidden" />
+                                <EyeOff class="size-4 @max-2xl/map:hidden" />
                             </Button>
                             <!-- Results open upwards on phones, so they stay above the keyboard and the thumb. -->
                             <div
                                 v-if="queryIsLocation"
-                                class="absolute bottom-full mb-1 w-full overflow-hidden rounded-md border bg-background text-sm shadow-lg md:top-full md:bottom-auto md:mt-1 md:mb-0"
+                                class="absolute bottom-full mb-1 w-full overflow-hidden rounded-md border bg-background text-sm shadow-lg @2xl/map:top-full @2xl/map:bottom-auto @2xl/map:mt-1 @2xl/map:mb-0"
                             >
                                 <button
                                     type="button"
@@ -1147,12 +1138,12 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                             </div>
                             <ul
                                 v-if="searchResults.length"
-                                class="absolute bottom-full mb-1 max-h-[50svh] w-full overflow-y-auto rounded-md border bg-background text-sm shadow-lg md:top-full md:bottom-auto md:mt-1 md:mb-0"
+                                class="absolute bottom-full mb-1 max-h-[50svh] w-full overflow-y-auto rounded-md border bg-background text-sm shadow-lg @2xl/map:top-full @2xl/map:bottom-auto @2xl/map:mt-1 @2xl/map:mb-0"
                             >
                                 <li v-for="r in searchResults" :key="r.kind + r.id">
                                     <button
                                         type="button"
-                                        class="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted md:py-2"
+                                        class="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted @2xl/map:py-2"
                                         @click="pickSearchResult(r)"
                                     >
                                         <span
@@ -1174,7 +1165,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
 
                         <!-- One swipeable row on phones; wraps on desktop. -->
                         <div
-                            class="pointer-events-auto -mx-2 flex scrollbar-none gap-2 overflow-x-auto px-2 pb-1 *:shrink-0 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0"
+                            class="pointer-events-auto -mx-2 flex scrollbar-none gap-2 overflow-x-auto px-2 pb-1 *:shrink-0 @2xl/map:mx-0 @2xl/map:flex-wrap @2xl/map:overflow-visible @2xl/map:px-0 @2xl/map:pb-0"
                         >
                             <Button size="sm" variant="secondary" class="h-10 border shadow-sm" @click="startNearest"
                                 ><Radar class="size-4" /> Terdekat</Button
@@ -1199,26 +1190,26 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                             <Button
                                 size="sm"
                                 variant="secondary"
-                                class="h-10 border shadow-sm md:w-10 md:px-0"
+                                class="h-10 border shadow-sm @2xl/map:w-10 @2xl/map:px-0"
                                 title="Lokasi saya"
                                 :disabled="locatingMe"
                                 @click="showMyLocation"
                             >
                                 <LoaderCircle v-if="locatingMe" class="size-4 animate-spin" />
                                 <Crosshair v-else class="size-4" />
-                                <span class="md:hidden">Lokasi saya</span>
+                                <span class="@2xl/map:hidden">Lokasi saya</span>
                             </Button>
                             <Button
                                 v-if="canFullscreen"
                                 size="sm"
                                 variant="secondary"
-                                class="h-10 border shadow-sm md:w-10 md:px-0"
+                                class="h-10 border shadow-sm @2xl/map:w-10 @2xl/map:px-0"
                                 :title="isFullscreen ? 'Keluar dari layar penuh' : 'Layar penuh'"
                                 @click="toggleFullscreen()"
                             >
                                 <Minimize v-if="isFullscreen" class="size-4" />
                                 <Maximize v-else class="size-4" />
-                                <span class="md:hidden">{{ isFullscreen ? 'Keluar layar penuh' : 'Layar penuh' }}</span>
+                                <span class="@2xl/map:hidden">{{ isFullscreen ? 'Keluar layar penuh' : 'Layar penuh' }}</span>
                             </Button>
                             <template v-if="can.edit">
                                 <Button size="sm" class="h-10 shadow-sm" @click="startCreate('odc')"><Box class="size-4" /> ODC</Button>
@@ -1242,7 +1233,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <!-- Legend -->
                     <div
                         v-show="!toolbarHidden"
-                        class="absolute right-2 bottom-6 z-10 hidden rounded-md border bg-background/90 p-2 text-xs shadow-sm sm:block"
+                        class="absolute right-2 bottom-6 z-10 hidden rounded-md border bg-background/90 p-2 text-xs shadow-sm @2xl/map:block"
                     >
                         <div class="mb-1 font-semibold">Okupansi ODP</div>
                         <div><span class="mr-1 inline-block size-2.5 rounded-full bg-green-600" />&lt; 50%</div>
@@ -1262,14 +1253,14 @@ watch([mode, selected], () => (sheetExpanded.value = false));
 
                     <div
                         v-if="truncated"
-                        :class="!panelOpen && !toolbarHidden && 'max-md:bottom-32'"
+                        :class="toolbarOnMap && '@max-2xl/map:bottom-32'"
                         class="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-md bg-amber-100 px-3 py-1 text-xs text-amber-900 shadow-sm"
                     >
                         Terlalu banyak titik di layar — perbesar peta untuk melihat semuanya.
                     </div>
                     <div
                         v-else-if="showCustomers && (zoom < CUSTOMER_MIN_ZOOM || customersTruncated)"
-                        :class="!panelOpen && !toolbarHidden && 'max-md:bottom-32'"
+                        :class="toolbarOnMap && '@max-2xl/map:bottom-32'"
                         class="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-md bg-teal-50 px-3 py-1 text-xs text-teal-900 shadow-sm"
                     >
                         {{

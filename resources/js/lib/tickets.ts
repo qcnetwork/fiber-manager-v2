@@ -1,4 +1,3 @@
-import L from '@/lib/leaflet';
 import type { LiveIncident, LiveTicket, TicketStage } from '@/types';
 
 /** Gangguan red, PSB blue; gamas orange. */
@@ -30,47 +29,6 @@ const GLYPHS: Record<TicketStage, string> = {
 /** The stage icon as an inline SVG, for markers, popups and the panel. */
 export function stageSvg(stage: TicketStage, size = 14): string {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GLYPHS[stage]}</svg>`;
-}
-
-const ticketIcons = new Map<string, L.DivIcon>();
-
-/**
- * Ticket marker (see map-icons.css): a disc in the kind color with the stage icon; dashed while queued,
- * pulsing for high priority. Icons are shared per look. `offset` (pixels) moves the icon off its point, for tickets at one spot.
- */
-export function ticketIcon(
-    ticket: Pick<LiveTicket, 'kind' | 'stage' | 'queued' | 'priority' | 'on_site'>,
-    selected = false,
-    offset: [number, number] = [0, 0],
-): L.DivIcon {
-    const [dx, dy] = offset.map(Math.round);
-    const urgent = ticket.priority === 'TINGGI';
-    const key = `${ticket.kind}|${ticket.stage}|${ticket.queued}|${urgent}|${selected}|${ticket.on_site}|${dx},${dy}`;
-    let icon = ticketIcons.get(key);
-    if (!icon) {
-        const size = selected ? 34 : 28;
-        const classes = ['ticket-pin', ticket.queued && 'is-queued', urgent && 'is-urgent', selected && 'is-selected', ticket.on_site && 'is-on-site']
-            .filter(Boolean)
-            .join(' ');
-        icon = L.divIcon({
-            className: '',
-            html: `<div class="${classes}" style="--c:${KIND_COLORS[ticket.kind]}">${stageSvg(ticket.stage, selected ? 18 : 15)}</div>`,
-            iconSize: [size, size],
-            iconAnchor: [size / 2 - dx, size / 2 - dy],
-        });
-        ticketIcons.set(key, icon);
-    }
-    return icon;
-}
-
-/** Gamas marker: an orange octagon with the number of tickets in it; a green tick once the crew is on site. */
-export function incidentIcon(count: number, onSite = false): L.DivIcon {
-    return L.divIcon({
-        className: '',
-        html: `<div class="gamas-wrap${onSite ? ' is-on-site' : ''}"><div class="gamas-pin" style="--c:${GAMAS_COLOR}">${stageSvg('gamas', 16)}<span>${count}</span></div></div>`,
-        iconSize: [40, 40],
-        iconAnchor: [20, 20],
-    });
 }
 
 /** "5 mnt lalu", "2 jam lalu", "3 hari lalu". */
@@ -145,4 +103,56 @@ export function onSiteFor(iso: string | null, now = Date.now()): string {
     if (!iso) return 'Teknisi di lokasi';
     const age = ticketAge(iso, now);
     return age === 'baru saja' ? 'Teknisi baru tiba' : `Teknisi di lokasi ${age.replace(' lalu', '')}`;
+}
+
+/** A ticket open longer than this is "tertahan" (held up): flagged on the monitoring page. */
+export const LATE_HOURS = 24;
+export const ticketHours = (iso: string | null, now = Date.now()) => (iso ? (now - new Date(iso).getTime()) / 3_600_000 : 0);
+export const isLate = (t: Pick<LiveTicket, 'created_at'>, now = Date.now()) => ticketHours(t.created_at, now) >= LATE_HOURS;
+
+export type TicketSort = 'status' | 'baru' | 'lama';
+export const TICKET_SORT_KEY = 'tickets.sort';
+
+/** The remembered list order, shared by the map panel and the monitoring page. */
+export function readTicketSort(): TicketSort {
+    try {
+        const saved = localStorage.getItem(TICKET_SORT_KEY);
+        return saved === 'baru' || saved === 'lama' ? saved : 'status';
+    } catch {
+        return 'status';
+    }
+}
+export function saveTicketSort(value: TicketSort) {
+    try {
+        localStorage.setItem(TICKET_SORT_KEY, value);
+    } catch {
+        // Private window: the choice just isn't remembered.
+    }
+}
+
+const byTime = (a: LiveTicket, b: LiveTicket) => (a.created_at ?? '').localeCompare(b.created_at ?? '');
+
+/** Workflow order; within a status the crew on site first, then high priority, then the oldest. */
+export function compareTickets(sort: TicketSort) {
+    return (a: LiveTicket, b: LiveTicket) => {
+        if (sort === 'baru') return byTime(b, a);
+        if (sort === 'lama') return byTime(a, b);
+        return (
+            statusRank(a.status) - statusRank(b.status) ||
+            Number(b.on_site) - Number(a.on_site) ||
+            Number(b.priority === 'TINGGI') - Number(a.priority === 'TINGGI') ||
+            byTime(a, b)
+        );
+    };
+}
+
+/** Statuses present in the list, in Ticketing's workflow order, with how many tickets each: the status filter's options. */
+export function presentStatuses(tickets: LiveTicket[]) {
+    const seen = new Map<string, { status: string; label: string; count: number }>();
+    for (const t of tickets) {
+        const s = seen.get(t.status) ?? { status: t.status, label: t.status_label, count: 0 };
+        s.count++;
+        seen.set(t.status, s);
+    }
+    return [...seen.values()].sort((a, b) => statusRank(a.status) - statusRank(b.status));
 }

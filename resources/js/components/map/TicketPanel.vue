@@ -10,15 +10,20 @@ import {
     onSiteFor,
     stageLabels,
     stageSvg,
-    statusRank,
+    compareTickets,
+    presentStatuses,
+    readTicketSort,
+    saveTicketSort,
     ticketAge,
     ticketFilterActive,
     ticketMatches,
     emptyTicketFilter,
     type TicketFilter,
+    type TicketSort,
 } from '@/lib/tickets';
 import type { LiveIncident, LiveTicket, LiveTickets, TicketStage } from '@/types';
-import { LoaderCircle, MapPinCheck, MapPinOff, RefreshCw, TriangleAlert, X } from '@lucide/vue';
+import { Link } from '@inertiajs/vue3';
+import { LoaderCircle, MapPinCheck, MapPinOff, Maximize2, RefreshCw, TriangleAlert, X } from '@lucide/vue';
 import { computed, ref } from 'vue';
 
 const props = defineProps<{
@@ -38,58 +43,23 @@ const emit = defineEmits<{
 }>();
 
 const STAGES: TicketStage[] = ['cs', 'noc', 'teknisi', 'pending'];
-type Sort = 'status' | 'baru' | 'lama';
-const SORT_KEY = 'tickets.sort';
-const sort = ref<Sort>(readSort());
-
-function readSort(): Sort {
-    try {
-        const saved = localStorage.getItem(SORT_KEY);
-        return saved === 'baru' || saved === 'lama' ? saved : 'status';
-    } catch {
-        return 'status';
-    }
-}
-function setSort(value: Sort) {
+const sort = ref<TicketSort>(readTicketSort());
+function setSort(value: TicketSort) {
     sort.value = value;
-    try {
-        localStorage.setItem(SORT_KEY, value);
-    } catch {
-        // Private window: the choice just isn't remembered.
-    }
+    saveTicketSort(value);
 }
 
 const tickets = computed(() => props.data?.tickets ?? []);
 const count = (pick: (t: LiveTicket) => boolean) => tickets.value.filter(pick).length;
-
-/** Statuses present now, in Ticketing's workflow order, with how many tickets each. */
-const statuses = computed(() => {
-    const seen = new Map<string, { status: string; label: string; count: number }>();
-    for (const t of tickets.value) {
-        const s = seen.get(t.status) ?? { status: t.status, label: t.status_label, count: 0 };
-        s.count++;
-        seen.set(t.status, s);
-    }
-    return [...seen.values()].sort((a, b) => statusRank(a.status) - statusRank(b.status));
-});
-
-const byTime = (a: LiveTicket, b: LiveTicket) => (a.created_at ?? '').localeCompare(b.created_at ?? '');
-const compare = (a: LiveTicket, b: LiveTicket) => {
-    if (sort.value === 'baru') return byTime(b, a);
-    if (sort.value === 'lama') return byTime(a, b);
-    // Workflow order; within a status the crew on site first, then high priority, then the oldest.
-    return (
-        statusRank(a.status) - statusRank(b.status) ||
-        Number(b.on_site) - Number(a.on_site) ||
-        Number(b.priority === 'TINGGI') - Number(a.priority === 'TINGGI') ||
-        byTime(a, b)
-    );
-};
+const statuses = computed(() => presentStatuses(tickets.value));
 
 const groups = computed(() =>
     (['GANGGUAN', 'PSB'] as const)
         .filter((kind) => !filter.value.kind || filter.value.kind === kind)
-        .map((kind) => ({ kind, items: tickets.value.filter((t) => t.kind === kind && ticketMatches(t, filter.value)).sort(compare) })),
+        .map((kind) => ({
+            kind,
+            items: tickets.value.filter((t) => t.kind === kind && ticketMatches(t, filter.value)).sort(compareTickets(sort.value)),
+        })),
 );
 const incidents = computed<LiveIncident[]>(() => (props.data?.incidents ?? []).filter((g) => incidentMatches(g, filter.value)));
 const shown = computed(() => groups.value.reduce((n, g) => n + g.items.length, 0));
@@ -112,6 +82,9 @@ const updatedAt = computed(() =>
                 </p>
             </div>
             <div class="flex">
+                <Button variant="ghost" size="icon" as-child title="Buka halaman Monitoring">
+                    <Link :href="route('monitoring')"><Maximize2 class="size-4" /></Link>
+                </Button>
                 <Button variant="ghost" size="icon" title="Muat ulang" :disabled="loading" @click="emit('refresh')">
                     <LoaderCircle v-if="loading" class="size-4 animate-spin" /><RefreshCw v-else class="size-4" />
                 </Button>
@@ -209,7 +182,7 @@ const updatedAt = computed(() =>
                     <select
                         :value="sort"
                         class="rounded border bg-background px-1 py-0.5 text-xs text-foreground"
-                        @change="setSort(($event.target as HTMLSelectElement).value as Sort)"
+                        @change="setSort(($event.target as HTMLSelectElement).value as TicketSort)"
                     >
                         <option value="status">Status (alur)</option>
                         <option value="baru">Terbaru</option>
