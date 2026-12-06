@@ -172,3 +172,28 @@
         center / 9px no-repeat;
     box-shadow: 0 0 0 1.5px #fff;
 }
+
+/*
+ * Zoomed out (NetworkMap sets the classes): network icons shrink so a whole city stays readable,
+ * and the small detail (joints, guide lines) waits until zoomed in. `scale` composes with the icons' own transforms.
+ */
+.net-icon > * {
+    transition: scale 0.15s ease-out;
+}
+.map-zoom-mid .net-icon > * {
+    scale: 0.8;
+}
+.map-zoom-far .net-icon > * {
+    scale: 0.6;
+}
+.map-zoom-mid .joint-icon,
+.map-zoom-far .joint-icon,
+.map-zoom-mid .net-link,
+.map-zoom-far .net-link {
+    display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .net-icon > * {
+        transition: none;
+    }
+}

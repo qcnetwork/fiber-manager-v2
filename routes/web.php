@@ -56,6 +56,7 @@ Route::middleware(['auth', 'verified', EnsureNotSales::class])->group(function (
     Route::get('map', [MapController::class, 'index'])->name('map');
     Route::get('map/nearest', [MapController::class, 'nearest'])->name('map.nearest');
     Route::get('map/tickets', [LiveTicketController::class, 'index'])->middleware('throttle:30,1')->name('map.tickets');
+    Route::inertia('monitoring', 'Monitoring')->name('monitoring');
 
     Route::get('pops/{pop}', [PopController::class, 'show'])->name('pops.show');
     Route::patch('pops/{pop}', [PopController::class, 'update'])->name('pops.update');

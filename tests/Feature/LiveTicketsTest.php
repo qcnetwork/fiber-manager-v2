@@ -228,4 +228,14 @@ class LiveTicketsTest extends TestCase
 
         $this->actingAs($this->user(Role::Sales))->getJson('/map/tickets')->assertForbidden();
     }
+
+    public function test_the_monitoring_page_is_for_staff_only()
+    {
+        $this->actingAs($this->user(Role::Teknisi))->get('/monitoring')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->component('Monitoring'));
+        Http::assertNothingSent(); // the page loads the tickets itself
+
+        $this->actingAs($this->user(Role::Sales))->get('/monitoring')->assertRedirect('/coverage');
+    }
 }

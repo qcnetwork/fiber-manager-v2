@@ -27,7 +27,8 @@ import type {
     OdpMarker,
     PopMarker,
 } from '@/types';
-import { incidentIcon, kindLabels, onSiteFor, stageLabels, stageSvg, ticketAge, ticketIcon, GAMAS_COLOR, KIND_COLORS } from '@/lib/tickets';
+import { incidentIcon, ticketIcon } from '@/lib/ticketIcons';
+import { kindLabels, onSiteFor, stageLabels, stageSvg, ticketAge, GAMAS_COLOR, KIND_COLORS } from '@/lib/tickets';
 import { endLabel, jointTypes } from '@/lib/cables';
 import type { MapLayerPrefs, MapLayerToggle } from '@/lib/mapLayers';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -218,6 +219,7 @@ function renderAssets() {
                 opacity: 0.5,
                 dashArray: '2 6',
                 interactive: false,
+                className: 'net-link',
             }).addTo(linkLayer);
         }
     }
@@ -238,6 +240,7 @@ function renderAssets() {
                 opacity: 0.6,
                 dashArray: '4 4',
                 interactive: false,
+                className: 'net-link',
             }).addTo(linkLayer);
         }
     }
@@ -258,10 +261,32 @@ function renderAssets() {
     }
 }
 
+// ---- Zoomed out the map only keeps the big picture (see map-icons.css): icons shrink, joints and guide lines hide,
+// and only feeder cables are drawn. The layer switches are untouched; details come back when zooming in.
+/** At or below this zoom (a whole city) only feeders are drawn and icons are smallest. */
+const FAR_ZOOM = 12;
+/** From this zoom on everything is shown at full size. */
+const DETAIL_ZOOM = 14;
+let zoomedFar = false;
+
+function applyZoomLevel() {
+    const z = map.getZoom();
+    const far = z <= FAR_ZOOM;
+    el.value?.classList.toggle('map-zoom-far', far);
+    el.value?.classList.toggle('map-zoom-mid', !far && z < DETAIL_ZOOM);
+    if (far !== zoomedFar) {
+        zoomedFar = far;
+        renderCables();
+    }
+}
+
+/** Cables drawn now: zoomed far out only the feeders, plus the selected one and everything while drawing. */
+const visibleCables = () => (zoomedFar && !props.draft ? props.cables.filter((c) => c.type === 'feeder' || isSelected('cable', c.id)) : props.cables);
+
 function renderCables() {
     cableLayer.clearLayers();
 
-    for (const cable of props.cables) {
+    for (const cable of visibleCables()) {
         const selected = isSelected('cable', cable.id);
         const line = L.polyline(cable.path, {
             ...cableStyle(cable, selected),
@@ -287,7 +312,7 @@ function renderCables() {
 const CABLE_HIT_PX = 12;
 
 function cablesAt(point: L.Point): CableLine[] {
-    return props.cables.filter((cable) => {
+    return visibleCables().filter((cable) => {
         const pts = cable.path.map((p) => map.latLngToContainerPoint(p));
         return pts.some((p, i) => i > 0 && L.LineUtil.pointToSegmentDistance(point, pts[i - 1], p) <= CABLE_HIT_PX);
     });
@@ -659,6 +684,9 @@ function emitBounds() {
 
 onMounted(() => {
     map = L.map(el.value!, { center: props.center, zoom: props.zoom });
+    zoomedFar = map.getZoom() <= FAR_ZOOM;
+    applyZoomLevel();
+    map.on('zoomend', applyZoomLevel);
 
     // Which layers start ticked: the user's own defaults (Pengaturan → Peta) where the page passes them.
     const start = (key: MapLayerToggle) => props.layers?.[key] ?? DEFAULT_ON[key];

@@ -51,7 +51,7 @@ export function odpIcon(odp: { status: string; capacity: number; used_ports: num
     if (!icon) {
         const size = selected ? 24 : 18;
         icon = L.divIcon({
-            className: '',
+            className: 'net-icon',
             html: `<div class="odp-pin${selected ? ' is-selected' : ''}" style="--c:${color};--p:${percent}%"></div>`,
             iconSize: [size, size],
             iconAnchor: [size / 2, size / 2],
@@ -65,7 +65,7 @@ export function odcIcon(status: string, selected = false): L.DivIcon {
     const size = selected ? 26 : 20;
     const color = status === 'rusak' ? '#7c3aed' : status === 'rencana' ? '#9ca3af' : '#1d4ed8';
     return L.divIcon({
-        className: '',
+        className: 'net-icon',
         html: `<div style="width:${size}px;height:${size}px;border-radius:4px;background:${color};border:${selected ? 3 : 2}px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);color:#fff;font:700 9px/1 sans-serif;display:flex;align-items:center;justify-content:center">ODC</div>`,
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
@@ -83,7 +83,7 @@ export function popIcon(selected = false): L.DivIcon {
     if (!icon) {
         const size = selected ? 36 : 30;
         icon = L.divIcon({
-            className: '',
+            className: 'net-icon',
             html: `<div class="pop-pin${selected ? ' is-selected' : ''}">POP</div>`,
             iconSize: [size, size],
             iconAnchor: [size / 2, size / 2],
@@ -145,7 +145,7 @@ export function jointIcon(type: string, status: string, selected = false): L.Div
     const shape = roset ? 'border-radius:9999px' : 'border-radius:3px;transform:rotate(45deg)';
     const label = roset ? 'RS' : 'JB';
     return L.divIcon({
-        className: '',
+        className: 'net-icon joint-icon',
         html:
             `<div style="width:${size}px;height:${size}px;${shape};background:${color};border:${selected ? 3 : 2}px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center">` +
             `<span style="${roset ? '' : 'transform:rotate(-45deg);'}color:#fff;font:700 7px/1 sans-serif">${label}</span></div>`,
