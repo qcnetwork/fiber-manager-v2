@@ -1,3 +1,16 @@
+/** The two modes of the network map: the network itself, or what is happening on it (running tickets). */
+export type MapView = 'infra' | 'monitoring';
+
+/** Monitoring mode ticks: the network is a faded backdrop there, without joints and guide lines. */
+export interface MonitoringLayerPrefs {
+    tickets: boolean;
+    cables: boolean;
+    pops: boolean;
+    odcs: boolean;
+    odps: boolean;
+    customers: boolean;
+}
+
 /** Which layers the network map starts with (Pengaturan → Peta). Mirrors App\Support\MapLayers. */
 export interface MapLayerPrefs {
     base: 'peta' | 'satelit';
@@ -9,10 +22,11 @@ export interface MapLayerPrefs {
     links: boolean;
     customers: boolean;
     cluster: boolean;
-    tickets: boolean;
+    monitoring: MonitoringLayerPrefs;
 }
 
-export type MapLayerToggle = Exclude<keyof MapLayerPrefs, 'base'>;
+export type MapLayerToggle = Exclude<keyof MapLayerPrefs, 'base' | 'monitoring'>;
+export type MonitoringLayerToggle = keyof MonitoringLayerPrefs;
 
 /** Same names as the layer menu on the map, so the settings page reads the same. */
 export const mapLayerToggles: { key: MapLayerToggle; label: string; description: string }[] = [
@@ -23,6 +37,19 @@ export const mapLayerToggles: { key: MapLayerToggle; label: string; description:
     { key: 'joints', label: 'Joint/Roset', description: 'Joint box dan roset di jalur kabel.' },
     { key: 'links', label: 'Garis bantu', description: 'Garis lurus ODC → ODP.' },
     { key: 'customers', label: 'Pelanggan', description: 'Titik pelanggan, tampil saat peta diperbesar.' },
-    { key: 'cluster', label: 'Kelompokkan ODP', description: 'ODP yang berdekatan digabung jadi satu lingkaran berangka.' },
+    { key: 'cluster', label: 'Kelompokkan ODP', description: 'ODP yang berdekatan digabung jadi satu lingkaran berangka (kedua mode).' },
+];
+
+export const monitoringLayerToggles: { key: MonitoringLayerToggle; label: string; description: string }[] = [
     { key: 'tickets', label: 'Tiket berjalan', description: 'Tiket gangguan, PSB dan gamas yang masih berjalan di Ticketing.' },
+    { key: 'cables', label: 'Kabel', description: 'Jalur kabel, tipis dan abu-abu sebagai latar.' },
+    { key: 'pops', label: 'POP', description: 'Lokasi POP / OLT, dipudarkan.' },
+    { key: 'odcs', label: 'ODC', description: 'Titik ODC, dipudarkan.' },
+    { key: 'odps', label: 'ODP', description: 'Titik ODP, dipudarkan. ODP dengan beberapa tiket gangguan tetap diberi cincin merah.' },
+    { key: 'customers', label: 'Pelanggan', description: 'Titik pelanggan, tampil saat peta diperbesar.' },
+];
+
+export const mapViews: { key: MapView; label: string; description: string }[] = [
+    { key: 'infra', label: 'Infrastruktur', description: 'Jaringan: kabel, ODC, ODP, joint, dan alat edit.' },
+    { key: 'monitoring', label: 'Monitoring', description: 'Tiket berjalan di atas jaringan yang dipudarkan, tanpa alat edit.' },
 ];

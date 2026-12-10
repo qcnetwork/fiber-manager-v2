@@ -30,7 +30,7 @@ import type {
 import { incidentIcon, ticketIcon } from '@/lib/ticketIcons';
 import { kindLabels, onSiteFor, stageLabels, stageSvg, ticketAge, GAMAS_COLOR, KIND_COLORS } from '@/lib/tickets';
 import { endLabel, jointTypes } from '@/lib/cables';
-import type { MapLayerPrefs, MapLayerToggle } from '@/lib/mapLayers';
+import type { MapLayerPrefs, MapLayerToggle, MapView, MonitoringLayerToggle } from '@/lib/mapLayers';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 type DraftLink = { kind: CableEndKind; id: number };
@@ -62,7 +62,12 @@ const props = defineProps<{
     joints?: JointMarker[];
     /** Layers ticked when the map opens (the user's Pengaturan → Peta); built-in defaults when absent. */
     layers?: MapLayerPrefs;
-    /** Tickets in progress in Ticketing; only the network map passes them (adds the "Tiket berjalan" layer). */
+    /**
+     * Infrastruktur (default) or Monitoring: each mode offers its own layers with its own ticks; monitoring fades the base map
+     * and the network (see map-icons.css) so tickets stand out, and never shows joints or guide lines.
+     */
+    view?: MapView;
+    /** Tickets in progress in Ticketing; only the network map passes them (adds the "Tiket berjalan" layer in monitoring mode). */
     tickets?: LiveTicket[];
     incidents?: LiveIncident[];
     /** ODPs with several open gangguan tickets, ringed in red. */
@@ -78,7 +83,15 @@ const DEFAULT_ON: Record<MapLayerToggle, boolean> = {
     links: false,
     customers: false,
     cluster: true,
+};
+
+const MONITORING_ON: Record<MonitoringLayerToggle, boolean> = {
     tickets: true,
+    cables: true,
+    pops: true,
+    odcs: false,
+    odps: true,
+    customers: false,
 };
 
 const emit = defineEmits<{
@@ -94,7 +107,6 @@ const emit = defineEmits<{
     draftInsert: [index: number, lat: number, lng: number, link: DraftLink | null];
     draftRemove: [index: number];
     customersToggle: [visible: boolean];
-    ticketsToggle: [visible: boolean];
 }>();
 
 const el = ref<HTMLDivElement>();
@@ -290,6 +302,8 @@ function renderCables() {
         const selected = isSelected('cable', cable.id);
         const line = L.polyline(cable.path, {
             ...cableStyle(cable, selected),
+            // Monitoring: thin grey lines, only a backdrop for the tickets (the selected one keeps its color).
+            ...(props.view === 'monitoring' && !selected ? { color: '#64748b', weight: cable.type === 'feeder' ? 2.5 : 1.5, opacity: 0.45 } : {}),
             ...(cable.draft ? { dashArray: '10 8', opacity: 0.9 } : {}),
             interactive: !props.draft,
             renderer: cableRenderer,
@@ -677,6 +691,80 @@ function onAssetClick(e: L.LeafletMouseEvent, kind: CableEndKind, id: number) {
     chooseLink(at, assetsNear(e.containerPoint), (link) => emit('draftAdd', at.lat, at.lng, link));
 }
 
+// ---- Modes: each one offers its own overlays in the layer menu and remembers its own ticks while the page is open,
+// starting from the user's settings. Switching swaps the layers on the map and rebuilds the menu.
+let bases: ReturnType<typeof baseLayers>;
+let layerControl: L.Control.Layers | null = null;
+let switchingView = false;
+
+type LayerKey = MapLayerToggle | MonitoringLayerToggle;
+type ViewLayer = { label: string; key: LayerKey; layer: L.Layer };
+
+const ticks: Record<MapView, Partial<Record<LayerKey, boolean>>> = {
+    infra: Object.fromEntries((Object.keys(DEFAULT_ON) as MapLayerToggle[]).map((key) => [key, props.layers?.[key] ?? DEFAULT_ON[key]])),
+    monitoring: Object.fromEntries(
+        (Object.keys(MONITORING_ON) as MonitoringLayerToggle[]).map((key) => [key, props.layers?.monitoring?.[key] ?? MONITORING_ON[key]]),
+    ),
+};
+// A page that hides cables (the coverage map) starts without them.
+if (props.hideCables) ticks.infra.cables = false;
+
+/** The overlays a mode offers, in menu order; the network map passes POPs, joints, customers and tickets, other pages don't. */
+function viewLayers(view: MapView): ViewLayer[] {
+    const list: (ViewLayer | false)[] =
+        view === 'monitoring'
+            ? [
+                  !!props.tickets && { label: 'Tiket berjalan', key: 'tickets', layer: ticketLayer },
+                  { label: 'Kabel', key: 'cables', layer: cableLayer },
+                  !!props.pops && { label: 'POP', key: 'pops', layer: popLayer },
+                  { label: 'ODC', key: 'odcs', layer: odcLayer },
+                  { label: 'ODP', key: 'odps', layer: odpLayer },
+                  !!props.customers && { label: 'Pelanggan', key: 'customers', layer: customerLayer },
+              ]
+            : [
+                  { label: 'Kabel', key: 'cables', layer: cableLayer },
+                  { label: 'ODC', key: 'odcs', layer: odcLayer },
+                  { label: 'ODP', key: 'odps', layer: odpLayer },
+                  { label: 'Garis bantu', key: 'links', layer: linkLayer },
+                  !!props.pops && { label: 'POP', key: 'pops', layer: popLayer },
+                  !!props.joints && { label: 'Joint/Roset', key: 'joints', layer: jointLayer },
+                  !!props.customers && { label: 'Pelanggan', key: 'customers', layer: customerLayer },
+              ];
+    return list.filter((item): item is ViewLayer => !!item);
+}
+
+const currentView = (): MapView => props.view ?? 'infra';
+
+function applyView() {
+    const view = currentView();
+    const offered = viewLayers(view);
+    switchingView = true;
+    layerControl?.remove();
+    for (const layer of [cableLayer, odcLayer, odpLayer, linkLayer, popLayer, jointLayer, customerLayer, ticketLayer]) {
+        const item = offered.find((o) => o.layer === layer);
+        const on = !!item && !!ticks[view][item.key];
+        if (on && !map.hasLayer(layer)) layer.addTo(map);
+        if (!on && map.hasLayer(layer)) layer.remove();
+    }
+    const overlays: Record<string, L.Layer> = Object.fromEntries(offered.map((o) => [o.label, o.layer]));
+    overlays['Kelompokkan ODP'] = clusterToggle;
+    layerControl = L.control.layers(bases, overlays, { position: 'topright' }).addTo(map);
+    switchingView = false;
+
+    el.value?.classList.toggle('map-monitoring', view === 'monitoring');
+    emit('customersToggle', map.hasLayer(customerLayer));
+    renderCables();
+}
+
+/** A tick in the layer menu (or a layer switched on by the code): remembered for the current mode. */
+function onOverlayChange(layer: L.Layer, on: boolean) {
+    if (switchingView) return;
+    if (layer === clusterToggle) return setClusterOdps(on);
+    const item = viewLayers(currentView()).find((o) => o.layer === layer);
+    if (item) ticks[currentView()][item.key] = on;
+    if (layer === customerLayer) emit('customersToggle', on);
+}
+
 function emitBounds() {
     const center = map.getCenter();
     emit('bounds', map.getBounds().pad(0.2).toBBoxString(), [center.lat, center.lng], map.getZoom());
@@ -684,55 +772,17 @@ function emitBounds() {
 
 onMounted(() => {
     map = L.map(el.value!, { center: props.center, zoom: props.zoom });
+    bases = baseLayers();
     zoomedFar = map.getZoom() <= FAR_ZOOM;
     applyZoomLevel();
     map.on('zoomend', applyZoomLevel);
 
-    // Which layers start ticked: the user's own defaults (Pengaturan → Peta) where the page passes them.
-    const start = (key: MapLayerToggle) => props.layers?.[key] ?? DEFAULT_ON[key];
-
-    const layers = baseLayers();
-    (props.layers?.base === 'satelit' ? layers.Satelit : layers.Peta).addTo(map);
+    (props.layers?.base === 'satelit' ? bases.Satelit : bases.Peta).addTo(map);
     [changeLayer, customerFocusLayer, draftLayer, pickLayer, nearestLayer].forEach((layer) => layer.addTo(map));
-    if (!props.hideCables && start('cables')) cableLayer.addTo(map);
-    if (start('odcs')) odcLayer.addTo(map);
-    if (start('odps')) odpLayer.addTo(map);
-    // The straight ODC–ODP guide lines start hidden by default now that real cable routes are drawn.
-    if (start('links')) linkLayer.addTo(map);
-
-    const overlays: Record<string, L.Layer> = props.hideCables
-        ? { ODC: odcLayer, ODP: odpLayer, 'Garis bantu': linkLayer }
-        : { Kabel: cableLayer, ODC: odcLayer, ODP: odpLayer, 'Garis bantu': linkLayer };
-    if (props.pops) {
-        if (start('pops')) popLayer.addTo(map);
-        overlays.POP = popLayer;
-    }
-    if (props.joints) {
-        if (start('joints')) jointLayer.addTo(map);
-        overlays['Joint/Roset'] = jointLayer;
-    }
-    // Only pages that pass customers offer the layer (never the sales coverage page).
-    if (props.customers) {
-        if (start('customers')) customerLayer.addTo(map);
-        overlays.Pelanggan = customerLayer;
-    }
-    if (props.tickets) {
-        if (start('tickets')) ticketLayer.addTo(map);
-        overlays['Tiket berjalan'] = ticketLayer;
-    }
-    overlays['Kelompokkan ODP'] = clusterToggle;
     if (clusterOdps) clusterToggle.addTo(map);
-    L.control.layers(layers, overlays, { position: 'topright' }).addTo(map);
-    map.on('overlayadd', (e) => {
-        if (e.layer === customerLayer) emit('customersToggle', true);
-        if (e.layer === ticketLayer) emit('ticketsToggle', true);
-        if (e.layer === clusterToggle) setClusterOdps(true);
-    });
-    map.on('overlayremove', (e) => {
-        if (e.layer === customerLayer) emit('customersToggle', false);
-        if (e.layer === ticketLayer) emit('ticketsToggle', false);
-        if (e.layer === clusterToggle) setClusterOdps(false);
-    });
+    applyView();
+    map.on('overlayadd', (e) => onOverlayChange(e.layer, true));
+    map.on('overlayremove', (e) => onOverlayChange(e.layer, false));
     L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
 
     map.on('moveend', emitBounds);
@@ -772,16 +822,14 @@ watch(() => props.customerFocus, renderCustomerFocus);
 // Kept apart: the ODP list reloads on every pan, which must not close an open ticket popup.
 watch([() => props.tickets, () => props.incidents], renderTickets);
 watch([() => props.odpAlerts, () => props.odps], renderOdpAlerts);
+watch(() => props.view, applyView);
 
 defineExpose({
     /** Flies to a ticket or gamas marker (switching the layer on) and opens its popup. */
     openTicket(number: string) {
         const marker = ticketMarkers.get(number);
         if (!marker) return;
-        if (!map.hasLayer(ticketLayer)) {
-            ticketLayer.addTo(map);
-            emit('ticketsToggle', true);
-        }
+        if (!map.hasLayer(ticketLayer)) ticketLayer.addTo(map);
         const z = Math.max(map.getZoom(), 17);
         map.once('moveend', () => marker.openPopup());
         map.flyTo(marker.getLatLng(), z, { duration: 0.6 });
