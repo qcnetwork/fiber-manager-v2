@@ -156,7 +156,7 @@ const updatedAt = computed(() =>
 );
 
 const mapHref = (number: string) => `${route('map')}?ticket=${encodeURIComponent(number)}`;
-const odpHref = (id: number) => `${route('map')}?select=odp:${id}`;
+const odpHref = (id: number) => `${route('map')}?view=monitoring&select=odp:${id}`;
 const people = (t: LiveTicket) => (t.technicians.length ? t.technicians.join(', ') : t.helpdesk);
 </script>
 

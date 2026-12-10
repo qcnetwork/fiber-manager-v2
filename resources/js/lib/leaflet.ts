@@ -66,7 +66,7 @@ export function odcIcon(status: string, selected = false): L.DivIcon {
     const color = status === 'rusak' ? '#7c3aed' : status === 'rencana' ? '#9ca3af' : '#1d4ed8';
     return L.divIcon({
         className: 'net-icon',
-        html: `<div style="width:${size}px;height:${size}px;border-radius:4px;background:${color};border:${selected ? 3 : 2}px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);color:#fff;font:700 9px/1 sans-serif;display:flex;align-items:center;justify-content:center">ODC</div>`,
+        html: `<div${selected ? ' class="is-selected"' : ''} style="width:${size}px;height:${size}px;border-radius:4px;background:${color};border:${selected ? 3 : 2}px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);color:#fff;font:700 9px/1 sans-serif;display:flex;align-items:center;justify-content:center">ODC</div>`,
         iconSize: [size, size],
         iconAnchor: [size / 2, size / 2],
     });

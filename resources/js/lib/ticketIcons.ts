@@ -23,7 +23,7 @@ export function ticketIcon(
             .filter(Boolean)
             .join(' ');
         icon = L.divIcon({
-            className: 'net-icon',
+            className: 'net-icon ticket-icon',
             html: `<div class="${classes}" style="--c:${KIND_COLORS[ticket.kind]}">${stageSvg(ticket.stage, selected ? 18 : 15)}</div>`,
             iconSize: [size, size],
             iconAnchor: [size / 2 - dx, size / 2 - dy],
@@ -36,7 +36,7 @@ export function ticketIcon(
 /** Gamas marker: an orange octagon with the number of tickets in it; a green tick once the crew is on site. */
 export function incidentIcon(count: number, onSite = false): L.DivIcon {
     return L.divIcon({
-        className: 'net-icon',
+        className: 'net-icon ticket-icon',
         html: `<div class="gamas-wrap${onSite ? ' is-on-site' : ''}"><div class="gamas-pin" style="--c:${GAMAS_COLOR}">${stageSvg('gamas', 16)}<span>${count}</span></div></div>`,
         iconSize: [40, 40],
         iconAnchor: [20, 20],

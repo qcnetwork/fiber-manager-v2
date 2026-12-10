@@ -12,7 +12,7 @@ import JointPanel from '@/components/map/JointPanel.vue';
 import MoveCustomerDialog from '@/components/map/MoveCustomerDialog.vue';
 import NearestPanel from '@/components/map/NearestPanel.vue';
 import NetworkMap from '@/components/map/NetworkMap.vue';
-import type { MapLayerPrefs } from '@/lib/mapLayers';
+import { mapViews, type MapLayerPrefs, type MapView } from '@/lib/mapLayers';
 import OdcPanel from '@/components/map/OdcPanel.vue';
 import OdpPanel from '@/components/map/OdpPanel.vue';
 import OltForm from '@/components/map/OltForm.vue';
@@ -30,7 +30,16 @@ import AppLayout from '@/layouts/AppLayout.vue';
 import { isUrl, parseCoordinates, precisionWarning, resolveLocation } from '@/lib/coordinates';
 import { currentPosition, getJson } from '@/lib/http';
 import { cableTypes } from '@/lib/leaflet';
-import { emptyTicketFilter, incidentMatches, ticketFilterActive, ticketMatches, type TicketFilter } from '@/lib/tickets';
+import {
+    emptyTicketFilter,
+    GAMAS_COLOR,
+    incidentMatches,
+    KIND_COLORS,
+    kindLabels as ticketKindLabels,
+    ticketFilterActive,
+    ticketMatches,
+    type TicketFilter,
+} from '@/lib/tickets';
 import type {
     Area,
     AssetKind,
@@ -47,6 +56,7 @@ import type {
     DraftItem,
     JointDetail,
     JointMarker,
+    LiveTicket,
     LatLng,
     MapItemKind,
     NearestOdp,
@@ -67,6 +77,7 @@ import type {
 } from '@/types';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
+    Activity,
     Box,
     ChevronDown,
     ChevronUp,
@@ -78,6 +89,7 @@ import {
     LoaderCircle,
     Maximize,
     Minimize,
+    Network,
     Radar,
     Search,
     Spline,
@@ -91,6 +103,8 @@ const props = defineProps<{
     can: { edit: boolean; delete: boolean; chooseArea: boolean };
     coverageRadius: number;
     mapLayers: MapLayerPrefs;
+    /** Mode for a first visit (by role); after that the mode last used in this browser. */
+    defaultView: MapView;
 }>();
 
 const breadcrumbs: BreadcrumbItem[] = [{ title: 'Peta Jaringan', href: '/map' }];
@@ -171,18 +185,42 @@ async function loadCustomers() {
 }
 watch([showCustomers, () => filters.value.area_id], loadCustomers);
 
-// ---- Live tickets from Ticketing: polled every minute while the layer or the list is shown and the tab is visible.
-// A link from the monitoring page (?ticket=…) switches the layer on and opens that ticket once it is drawn.
-const linkedTicket = new URL(page.url, window.location.origin).searchParams.get('ticket');
-const showTickets = ref(!!linkedTicket || (props.mapLayers.tickets ?? true));
+// ---- Mode: Infrastruktur (the network, editing) or Monitoring (running tickets over a faded network, view only).
+// A link can ask for one (?view=…); a ticket link means monitoring and an approval link the network. Otherwise the
+// mode last used in this browser, else the role's default.
+const VIEW_MODE_KEY = 'map.view';
+const pageParams = new URL(page.url, window.location.origin).searchParams;
+const linkedTicket = pageParams.get('ticket');
+
+function initialMapView(): MapView {
+    if (pageParams.get('approval') || pageParams.get('batch')) return 'infra';
+    const asked = pageParams.get('view');
+    if (asked === 'infra' || asked === 'monitoring') return asked;
+    if (linkedTicket) return 'monitoring';
+    try {
+        const saved = localStorage.getItem(VIEW_MODE_KEY);
+        if (saved === 'infra' || saved === 'monitoring') return saved;
+    } catch {
+        // storage unavailable
+    }
+    return props.defaultView;
+}
+const mapView = ref<MapView>(initialMapView());
+const monitoring = computed(() => mapView.value === 'monitoring');
+const viewIcons = { infra: Network, monitoring: Activity };
+
+/** Monitoring is for looking: the panels there offer no edit or delete. */
+const allowed = computed(() => (monitoring.value ? { edit: false, delete: false } : props.can));
+
+// ---- Live tickets from Ticketing: polled every minute in monitoring mode while the tab is visible.
+// A link from the monitoring page (?ticket=…) opens that ticket once it is drawn.
 const {
     data: liveTickets,
     loading: ticketsLoading,
     now: ticketsNow,
     load: loadTickets,
     refreshIfOld: refreshTickets,
-} = useLiveTickets(() => showTickets.value || mode.value === 'tickets');
-watch(showTickets, refreshTickets);
+} = useLiveTickets(() => monitoring.value);
 if (linkedTicket) {
     const stop = watch(liveTickets, async (data) => {
         if (!data) return;
@@ -203,6 +241,30 @@ function startTickets() {
     closePanel();
     mode.value = 'tickets';
     if (!liveTickets.value) loadTickets();
+}
+
+/** A form or cable drawing is open: finish or cancel it before switching modes. */
+const editing = computed(() => ['form', 'cable', 'customer-form', 'pop-form'].includes(mode.value) || !!storedEdit.value);
+
+function setMapView(view: MapView) {
+    if (view === mapView.value || editing.value) return;
+    // The ticket list and drafts belong to one mode; an open asset panel stays (read-only in monitoring).
+    if (mode.value === 'tickets' || mode.value === 'draft' || mode.value === 'nearest') closePanel();
+    mapView.value = view;
+    try {
+        localStorage.setItem(VIEW_MODE_KEY, view);
+    } catch {
+        // storage unavailable
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', view);
+    url.searchParams.delete('ticket');
+    window.history.replaceState(window.history.state, '', url);
+    if (view === 'monitoring') {
+        refreshTickets();
+        // Desktop: the ticket list opens beside the map; phones keep the map clear (the Tiket button opens it).
+        if (mode.value === 'idle' && !isPhone.value) startTickets();
+    }
 }
 
 const mapCenter = ref<[number, number]>(view.center);
@@ -900,6 +962,8 @@ onMounted(async () => {
     const params = new URLSearchParams(window.location.search);
     const item = params.get('select')?.match(/^(odc|odp|joint|cable|customer|pop):(\d+)$/);
     if (item) select(item[1] as MapItemKind, Number(item[2]), true);
+    // Monitoring on a desktop opens with the ticket list beside the map.
+    else if (monitoring.value && !isPhone.value) startTickets();
     const at = params.get('at')?.split(',').map(Number);
     if (at?.length === 2 && at.every(Number.isFinite)) mapRef.value?.flyTo(at[0], at[1], 18);
 
@@ -953,6 +1017,30 @@ function nearestFromQuery() {
     query.value = '';
     startNearest();
     nearestFromText(text);
+}
+
+/** Monitoring: running tickets matching the search (number, customer name or ID), from the list already loaded. */
+const ticketResults = computed(() => {
+    const q = query.value.trim().toLowerCase();
+    if (!monitoring.value || q.length < 2 || queryIsLocation.value) return [];
+    return (liveTickets.value?.tickets ?? [])
+        .filter((t) => [t.number, t.customer_name, t.customer_code].some((v) => v?.toLowerCase().includes(q)))
+        .slice(0, 6);
+});
+
+/** On the map when it has a location (clearing a list filter that hides it); otherwise found in the ticket list. */
+async function pickTicketResult(ticket: LiveTicket) {
+    query.value = '';
+    searchResults.value = [];
+    if (ticket.lat === null || ticket.lng === null) {
+        if (mode.value !== 'tickets') startTickets();
+        ticketFilter.value = { ...emptyTicketFilter(), q: ticket.number };
+        return;
+    }
+    if (!filteredTickets.value.includes(ticket)) ticketFilter.value = emptyTicketFilter();
+    if (mode.value !== 'tickets') closePanel();
+    await nextTick();
+    mapRef.value?.openTicket(ticket.number);
 }
 
 function pickSearchResult(r: { kind: MapItemKind; id: number }) {
@@ -1013,11 +1101,11 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                 <div class="@container/map relative min-w-0 flex-1">
                     <NetworkMap
                         ref="mapRef"
-                        :odcs="mapOdcs"
-                        :odps="mapOdps"
-                        :joints="mapJoints"
-                        :cables="mapCables"
-                        :change-marks="changeMarks"
+                        :odcs="monitoring ? odcs : mapOdcs"
+                        :odps="monitoring ? odps : mapOdps"
+                        :joints="monitoring ? joints : mapJoints"
+                        :cables="monitoring ? cables : mapCables"
+                        :change-marks="monitoring ? [] : changeMarks"
                         :draft="mode === 'cable' ? draft : null"
                         :draft-links="draftLinks.map(Boolean)"
                         :selected="selected"
@@ -1029,12 +1117,12 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         :center="view.center"
                         :zoom="view.zoom"
                         :layers="mapLayers"
+                        :view="mapView"
                         :tickets="filteredTickets"
                         :incidents="filteredIncidents"
                         :odp-alerts="liveTickets?.odp_alerts ?? []"
                         @bounds="onBounds"
                         @customers-toggle="(on) => (showCustomers = on)"
-                        @tickets-toggle="(on) => (showTickets = on)"
                         @select="onMapSelect"
                         @click="onMapClick"
                         @pick-move="(lat, lng) => (pick = { lat, lng })"
@@ -1057,7 +1145,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
 
                     <!-- Approver looking at a batch, or changing one of its items before approving it. -->
                     <div
-                        v-if="overlayBatch !== null || approvalError"
+                        v-if="!monitoring && (overlayBatch !== null || approvalError)"
                         class="absolute top-14 left-1/2 z-20 flex w-[calc(100%-1rem)] max-w-lg -translate-x-1/2 items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md md:top-14 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"
                         :class="panelOpen && 'max-md:hidden'"
                     >
@@ -1074,7 +1162,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
 
                     <!-- Technician: drafts not sent yet. Top on phones (the toolbar is at the bottom), bottom centre on desktop. -->
                     <div
-                        v-if="ownDrafts && draftItems.length && mode !== 'cable'"
+                        v-if="!monitoring && ownDrafts && draftItems.length && mode !== 'cable'"
                         class="pointer-events-none absolute top-14 left-1/2 z-20 w-[calc(100%-1rem)] max-w-sm -translate-x-1/2 @2xl/map:top-auto @2xl/map:bottom-8"
                         :class="panelOpen && 'max-md:hidden'"
                     >
@@ -1108,7 +1196,9 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                                     v-model="query"
                                     type="search"
                                     enterkeyhint="search"
-                                    placeholder="Kode, nama, alamat, catatan, koordinat, link Maps…"
+                                    :placeholder="
+                                        monitoring ? 'Nomor tiket, pelanggan, kode ODP…' : 'Kode, nama, alamat, catatan, koordinat, link Maps…'
+                                    "
                                     class="h-11 rounded-full bg-background pl-9 text-base shadow-lg @2xl/map:h-10 @2xl/map:rounded-md @2xl/map:pl-8 @2xl/map:text-sm @2xl/map:shadow-sm"
                                     @keydown.enter="queryIsLocation && nearestFromQuery()"
                                 />
@@ -1137,9 +1227,29 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                                 </button>
                             </div>
                             <ul
-                                v-if="searchResults.length"
+                                v-if="searchResults.length || ticketResults.length"
                                 class="absolute bottom-full mb-1 max-h-[50svh] w-full overflow-y-auto rounded-md border bg-background text-sm shadow-lg @2xl/map:top-full @2xl/map:bottom-auto @2xl/map:mt-1 @2xl/map:mb-0"
                             >
+                                <li v-for="t in ticketResults" :key="'t' + t.number">
+                                    <button
+                                        type="button"
+                                        class="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted @2xl/map:py-2"
+                                        @click="pickTicketResult(t)"
+                                    >
+                                        <span
+                                            class="rounded px-1.5 text-[10px] font-bold text-white uppercase"
+                                            :style="{ background: KIND_COLORS[t.kind] }"
+                                            >{{ ticketKindLabels[t.kind] }}</span
+                                        >
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block truncate">{{ t.number }}</span>
+                                            <span class="block truncate text-xs text-muted-foreground"
+                                                >{{ t.customer_name ?? 'Tanpa nama' }} · {{ t.status_label
+                                                }}{{ t.lat === null ? ' · tanpa lokasi' : '' }}</span
+                                            >
+                                        </span>
+                                    </button>
+                                </li>
                                 <li v-for="r in searchResults" :key="r.kind + r.id">
                                     <button
                                         type="button"
@@ -1167,10 +1277,35 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         <div
                             class="pointer-events-auto -mx-2 flex scrollbar-none gap-2 overflow-x-auto px-2 pb-1 *:shrink-0 @2xl/map:mx-0 @2xl/map:flex-wrap @2xl/map:overflow-visible @2xl/map:px-0 @2xl/map:pb-0"
                         >
-                            <Button size="sm" variant="secondary" class="h-10 border shadow-sm" @click="startNearest"
+                            <!-- Mode switch: first in the row, so it stays in reach on phones too. -->
+                            <div
+                                role="group"
+                                aria-label="Mode peta"
+                                class="flex h-10 items-center gap-0.5 rounded-md border bg-secondary p-0.5 shadow-sm"
+                                :title="editing ? 'Simpan atau batalkan isian dulu untuk pindah mode' : undefined"
+                            >
+                                <button
+                                    v-for="v in mapViews"
+                                    :key="v.key"
+                                    type="button"
+                                    class="flex h-full items-center gap-1.5 rounded px-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                                    :class="
+                                        mapView === v.key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                                    "
+                                    :aria-pressed="mapView === v.key"
+                                    :title="v.description"
+                                    :disabled="editing && mapView !== v.key"
+                                    @click="setMapView(v.key)"
+                                >
+                                    <component :is="viewIcons[v.key]" class="size-4" />
+                                    {{ v.label }}
+                                </button>
+                            </div>
+                            <Button v-if="!monitoring" size="sm" variant="secondary" class="h-10 border shadow-sm" @click="startNearest"
                                 ><Radar class="size-4" /> Terdekat</Button
                             >
                             <Button
+                                v-if="monitoring"
                                 size="sm"
                                 variant="secondary"
                                 class="h-10 border shadow-sm"
@@ -1211,7 +1346,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                                 <Maximize v-else class="size-4" />
                                 <span class="@2xl/map:hidden">{{ isFullscreen ? 'Keluar layar penuh' : 'Layar penuh' }}</span>
                             </Button>
-                            <template v-if="can.edit">
+                            <template v-if="!monitoring && can.edit">
                                 <Button size="sm" class="h-10 shadow-sm" @click="startCreate('odc')"><Box class="size-4" /> ODC</Button>
                                 <Button size="sm" class="h-10 shadow-sm" @click="startCreate('odp')"><CircleDot class="size-4" /> ODP</Button>
                                 <Button size="sm" class="h-10 shadow-sm" @click="startCreate('joint')"><Diamond class="size-4" /> Joint/Roset</Button>
@@ -1221,7 +1356,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                                 <option :value="null">Semua area</option>
                                 <option v-for="area in areas" :key="area.id" :value="area.id">{{ area.name }}</option>
                             </NativeSelect>
-                            <NativeSelect v-model="filters.status" class="h-10 w-auto shadow-sm">
+                            <NativeSelect v-if="!monitoring" v-model="filters.status" class="h-10 w-auto shadow-sm">
                                 <option value="">Semua status</option>
                                 <option value="aktif">Aktif</option>
                                 <option value="rencana">Rencana</option>
@@ -1235,20 +1370,35 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         v-show="!toolbarHidden"
                         class="absolute right-2 bottom-6 z-10 hidden rounded-md border bg-background/90 p-2 text-xs shadow-sm @2xl/map:block"
                     >
-                        <div class="mb-1 font-semibold">Okupansi ODP</div>
-                        <div><span class="mr-1 inline-block size-2.5 rounded-full bg-green-600" />&lt; 50%</div>
-                        <div><span class="mr-1 inline-block size-2.5 rounded-full bg-amber-500" />≥ 50%</div>
-                        <div><span class="mr-1 inline-block size-2.5 rounded-full bg-red-600" />Penuh</div>
-                        <div><span class="mr-1 inline-block size-2.5 rounded-full bg-gray-400" />Rencana</div>
-                        <div><span class="mr-1 inline-block size-2.5 rounded-full bg-violet-600" />Rusak</div>
-                        <div class="mt-1 flex items-center gap-1.5 text-muted-foreground">
-                            <span class="inline-block size-3.5"><span class="odp-pin" style="--c: #f59e0b; --p: 60%" /></span>
-                            Lingkar = port terpakai
-                        </div>
-                        <div class="mt-2 mb-1 font-semibold">Kabel</div>
-                        <div v-for="(t, key) in cableTypes" :key="key">
-                            <span class="mr-1 inline-block h-1 w-4 rounded-full align-middle" :style="{ background: t.color }" />{{ t.label }}
-                        </div>
+                        <template v-if="monitoring">
+                            <div class="mb-1 font-semibold">Tiket berjalan</div>
+                            <div v-for="(color, kind) in KIND_COLORS" :key="kind">
+                                <span class="mr-1 inline-block size-2.5 rounded-full" :style="{ background: color }" />{{ ticketKindLabels[kind] }}
+                            </div>
+                            <div><span class="mr-1 inline-block size-2.5 rotate-45" :style="{ background: GAMAS_COLOR }" />Gamas</div>
+                            <div>
+                                <span class="mr-1 inline-block size-2.5 rounded-full border border-dashed border-current align-[-1px]" />Antrian
+                            </div>
+                            <div><span class="mr-1 inline-block size-2.5 rounded-full bg-green-600 align-[-1px]" />Teknisi di lokasi</div>
+                            <div><span class="mr-1 inline-block size-2.5 rounded-full border-2 border-red-600 align-[-1px]" />ODP waspada</div>
+                            <div class="mt-1 text-muted-foreground">Berkedip = prioritas tinggi</div>
+                        </template>
+                        <template v-else>
+                            <div class="mb-1 font-semibold">Okupansi ODP</div>
+                            <div><span class="mr-1 inline-block size-2.5 rounded-full bg-green-600" />&lt; 50%</div>
+                            <div><span class="mr-1 inline-block size-2.5 rounded-full bg-amber-500" />≥ 50%</div>
+                            <div><span class="mr-1 inline-block size-2.5 rounded-full bg-red-600" />Penuh</div>
+                            <div><span class="mr-1 inline-block size-2.5 rounded-full bg-gray-400" />Rencana</div>
+                            <div><span class="mr-1 inline-block size-2.5 rounded-full bg-violet-600" />Rusak</div>
+                            <div class="mt-1 flex items-center gap-1.5 text-muted-foreground">
+                                <span class="inline-block size-3.5"><span class="odp-pin" style="--c: #f59e0b; --p: 60%" /></span>
+                                Lingkar = port terpakai
+                            </div>
+                            <div class="mt-2 mb-1 font-semibold">Kabel</div>
+                            <div v-for="(t, key) in cableTypes" :key="key">
+                                <span class="mr-1 inline-block h-1 w-4 rounded-full align-middle" :style="{ background: t.color }" />{{ t.label }}
+                            </div>
+                        </template>
                     </div>
 
                     <div
@@ -1304,8 +1454,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <OdpPanel
                         v-else-if="mode === 'detail' && odpDetail"
                         :odp="odpDetail"
-                        :can-edit="can.edit"
-                        :can-delete="can.delete"
+                        :can-edit="allowed.edit"
+                        :can-delete="allowed.delete"
                         @close="closePanel"
                         @edit="startEdit"
                         @delete="destroy"
@@ -1319,8 +1469,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <CustomerPanel
                         v-else-if="mode === 'detail' && customerDetail"
                         :customer="customerDetail"
-                        :can-edit="can.edit"
-                        :can-delete="can.delete"
+                        :can-edit="allowed.edit"
+                        :can-delete="allowed.delete"
                         @close="closePanel"
                         @edit="startCustomerEdit"
                         @move="movingCustomer = customerDetail"
@@ -1346,8 +1496,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <OdcPanel
                         v-else-if="mode === 'detail' && odcDetail"
                         :detail="odcDetail"
-                        :can-edit="can.edit"
-                        :can-delete="can.delete"
+                        :can-edit="allowed.edit"
+                        :can-delete="allowed.delete"
                         @close="closePanel"
                         @edit="startEdit"
                         @delete="destroy"
@@ -1361,8 +1511,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <JointPanel
                         v-else-if="mode === 'detail' && jointDetail"
                         :detail="jointDetail"
-                        :can-edit="can.edit"
-                        :can-delete="can.delete"
+                        :can-edit="allowed.edit"
+                        :can-delete="allowed.delete"
                         @close="closePanel"
                         @edit="startEdit"
                         @delete="destroy"
@@ -1373,8 +1523,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <PopPanel
                         v-else-if="mode === 'detail' && popDetail"
                         :pop="popDetail"
-                        :can-edit="can.edit"
-                        :can-manage="can.delete"
+                        :can-edit="allowed.edit"
+                        :can-manage="allowed.delete"
                         @close="closePanel"
                         @refresh="refreshSelected"
                         @edit-location="startPopEdit"
@@ -1398,8 +1548,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <CablePanel
                         v-else-if="mode === 'detail' && cableDetail"
                         :cable="cableDetail"
-                        :can-edit="can.edit"
-                        :can-delete="can.delete"
+                        :can-edit="allowed.edit"
+                        :can-delete="allowed.delete"
                         @close="closePanel"
                         @edit="startCable(cableDetail)"
                         @delete="destroy"
@@ -1504,7 +1654,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
             v-if="cableDetail"
             :cable="cableDetail"
             :core="activeCore"
-            :can-edit="can.edit"
+            :can-edit="allowed.edit"
             @saved="
                 activeCore = null;
                 refreshSelected();
@@ -1529,8 +1679,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
             :pop="popDetail"
             :olt="activeOlt"
             :port="activePonPort"
-            :can-edit="can.edit"
-            :can-manage="can.delete"
+            :can-edit="allowed.edit"
+            :can-manage="allowed.delete"
             @changed="afterPopChange"
             @select-odc="selectOdcFromPop"
             @close="activeOltPort = null"

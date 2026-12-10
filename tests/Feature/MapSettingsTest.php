@@ -74,6 +74,35 @@ class MapSettingsTest extends TestCase
         $this->assertSame(MapLayers::DEFAULTS, MapLayers::resolve(['base' => 'x', 'odcs' => 'yes', 'foo' => true]));
     }
 
+    public function test_monitoring_mode_has_its_own_layers()
+    {
+        $user = $this->user();
+        $this->actingAs($user);
+
+        $monitoring = [...MapLayers::DEFAULTS['monitoring'], 'tickets' => false, 'odcs' => true];
+        $this->put('/settings/map', $this->payload(['monitoring' => $monitoring]))->assertSessionHasNoErrors();
+
+        $layers = $user->fresh()->mapLayers();
+        $this->assertSame($monitoring, $layers['monitoring']);
+        $this->assertTrue($layers['odcs']); // the infrastructure ticks are separate
+
+        $this->put('/settings/map', $this->payload(['monitoring' => ['tickets' => 'ya']]))
+            ->assertSessionHasErrors(['monitoring.tickets', 'monitoring.cables']);
+    }
+
+    public function test_broken_saved_monitoring_layers_fall_back_to_defaults()
+    {
+        $this->assertSame(MapLayers::DEFAULTS, MapLayers::resolve(['monitoring' => 'x', 'tickets' => false]));
+        $this->assertFalse(MapLayers::resolve(['monitoring' => ['odps' => false, 'joints' => true]])['monitoring']['odps']);
+        $this->assertArrayNotHasKey('joints', MapLayers::resolve(['monitoring' => ['joints' => true]])['monitoring']);
+    }
+
+    public function test_helpdesk_opens_the_map_in_monitoring_mode()
+    {
+        $this->actingAs($this->user(Role::Helpdesk))->get('/map')->assertInertia(fn (Assert $page) => $page->where('defaultView', 'monitoring'));
+        $this->actingAs($this->user(Role::Teknisi))->get('/map')->assertInertia(fn (Assert $page) => $page->where('defaultView', 'infra'));
+    }
+
     public function test_sales_cannot_use_map_settings()
     {
         $this->actingAs($this->user(Role::Sales));

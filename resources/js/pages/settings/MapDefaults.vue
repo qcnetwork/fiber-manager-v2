@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import AppLayout from '@/layouts/AppLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
-import { mapLayerToggles, type MapLayerPrefs } from '@/lib/mapLayers';
+import { mapLayerToggles, monitoringLayerToggles, type MapLayerPrefs } from '@/lib/mapLayers';
 import { type BreadcrumbItem } from '@/types';
 
 const props = defineProps<{
@@ -17,7 +17,9 @@ const props = defineProps<{
 
 const breadcrumbItems: BreadcrumbItem[] = [{ title: 'Pengaturan peta', href: '/settings/map' }];
 
-const form = useForm<MapLayerPrefs>({ ...props.layers });
+const copy = (prefs: MapLayerPrefs): MapLayerPrefs => ({ ...prefs, monitoring: { ...prefs.monitoring } });
+
+const form = useForm<MapLayerPrefs>(copy(props.layers));
 
 const bases: { value: MapLayerPrefs['base']; label: string }[] = [
     { value: 'peta', label: 'Peta' },
@@ -29,7 +31,7 @@ function save() {
 }
 
 function resetToDefaults() {
-    Object.assign(form, props.defaults);
+    Object.assign(form, copy(props.defaults));
 }
 </script>
 
@@ -59,11 +61,30 @@ function resetToDefaults() {
                 </fieldset>
 
                 <fieldset>
-                    <legend class="mb-2 text-sm font-medium">Layer yang dicentang</legend>
+                    <legend class="text-sm font-medium">Mode Infrastruktur</legend>
+                    <p class="mb-2 text-xs text-muted-foreground">Jaringan lengkap dengan alat edit.</p>
                     <ul class="divide-y rounded-md border">
                         <li v-for="layer in mapLayerToggles" :key="layer.key">
                             <Label :for="`layer-${layer.key}`" class="flex cursor-pointer items-start gap-3 p-3 font-normal">
                                 <Checkbox :id="`layer-${layer.key}`" v-model:checked="form[layer.key]" class="mt-0.5" />
+                                <span class="grid gap-0.5">
+                                    <span class="text-sm font-medium">{{ layer.label }}</span>
+                                    <span class="text-xs text-muted-foreground">{{ layer.description }}</span>
+                                </span>
+                            </Label>
+                        </li>
+                    </ul>
+                </fieldset>
+
+                <fieldset>
+                    <legend class="text-sm font-medium">Mode Monitoring</legend>
+                    <p class="mb-2 text-xs text-muted-foreground">
+                        Tiket berjalan di atas jaringan yang dipudarkan. Joint/roset dan garis bantu tidak ditampilkan di mode ini.
+                    </p>
+                    <ul class="divide-y rounded-md border">
+                        <li v-for="layer in monitoringLayerToggles" :key="layer.key">
+                            <Label :for="`monitoring-${layer.key}`" class="flex cursor-pointer items-start gap-3 p-3 font-normal">
+                                <Checkbox :id="`monitoring-${layer.key}`" v-model:checked="form.monitoring[layer.key]" class="mt-0.5" />
                                 <span class="grid gap-0.5">
                                     <span class="text-sm font-medium">{{ layer.label }}</span>
                                     <span class="text-xs text-muted-foreground">{{ layer.description }}</span>

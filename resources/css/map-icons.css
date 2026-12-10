@@ -197,3 +197,28 @@
         transition: none;
     }
 }
+
+/*
+ * Monitoring mode (NetworkMap sets .map-monitoring): the base map and the network fade into a grey backdrop,
+ * so tickets, gamas and alert rings are what the eye finds. The selected asset keeps its color.
+ * `filter` is used for the fading, since Leaflet writes the markers' own opacity inline.
+ */
+.map-monitoring .leaflet-tile-pane {
+    filter: grayscale(0.85) brightness(1.06) contrast(0.88);
+}
+.map-monitoring .net-icon:not(.ticket-icon),
+.map-monitoring .marker-cluster {
+    filter: grayscale(1) opacity(0.55);
+}
+.map-monitoring .net-icon:not(.ticket-icon):has(.is-selected) {
+    filter: none;
+}
+.map-monitoring .net-icon:not(.ticket-icon) > * {
+    scale: 0.75;
+}
+.map-monitoring.map-zoom-mid .net-icon:not(.ticket-icon) > * {
+    scale: 0.6;
+}
+.map-monitoring.map-zoom-far .net-icon:not(.ticket-icon) > * {
+    scale: 0.5;
+}

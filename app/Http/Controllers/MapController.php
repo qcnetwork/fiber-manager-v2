@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Role;
 use App\Models\Area;
 use App\Models\Cable;
 use App\Models\Customer;
@@ -36,6 +37,8 @@ class MapController extends Controller
             'areas' => $areas->map->only('id', 'code', 'name', 'center_lat', 'center_lng'),
             'coverageRadius' => app(CoverageService::class)->radius(),
             'mapLayers' => $user->mapLayers(),
+            // Helpdesk follows the running tickets; everyone else starts on the network. The map then remembers the last mode.
+            'defaultView' => $user->role === Role::Helpdesk ? 'monitoring' : 'infra',
             'can' => [
                 'edit' => $user->canEditNetwork(),
                 'delete' => $user->canDeleteNetwork(),
