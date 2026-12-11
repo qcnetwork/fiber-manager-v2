@@ -206,7 +206,7 @@ const updatedAt = computed(() =>
             <!-- Gamas -->
             <section v-if="incidents.length">
                 <h3 class="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Gamas {{ incidents.length }}</h3>
-                <ul class="divide-y rounded-md border">
+                <ul class="divide-y rounded-md border bg-card">
                     <li v-for="g in incidents" :key="g.number">
                         <button
                             type="button"
@@ -240,8 +240,10 @@ const updatedAt = computed(() =>
                 <h3 class="mb-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     {{ kindLabels[group.kind] }} {{ group.items.length }}
                 </h3>
-                <p v-if="!group.items.length" class="rounded-md border border-dashed p-2 text-center text-xs text-muted-foreground">Tidak ada.</p>
-                <ul v-else class="divide-y rounded-md border">
+                <p v-if="!group.items.length" class="rounded-md border border-dashed bg-card p-2 text-center text-xs text-muted-foreground">
+                    Tidak ada.
+                </p>
+                <ul v-else class="divide-y rounded-md border bg-card">
                     <li v-for="t in group.items" :key="t.number">
                         <button
                             type="button"

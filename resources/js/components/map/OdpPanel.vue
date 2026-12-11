@@ -146,7 +146,7 @@ const { needsApproval, deleteLabel } = useApproval();
 
         <div v-if="ports.some((p) => p.customer)">
             <h3 class="mb-2 text-sm font-semibold">Pelanggan</h3>
-            <ul class="divide-y rounded-md border text-sm">
+            <ul class="divide-y rounded-md border bg-card text-sm">
                 <li v-for="port in ports.filter((p) => p.customer)" :key="port.id">
                     <button
                         type="button"

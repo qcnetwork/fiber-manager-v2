@@ -175,7 +175,7 @@ const people = (t: LiveTicket) => (t.technicians.length ? t.technicians.join(', 
                     </p>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
-                    <div class="inline-flex rounded-md border p-0.5" role="group" aria-label="Tampilan">
+                    <div class="inline-flex rounded-md border bg-card p-0.5" role="group" aria-label="Tampilan">
                         <button
                             v-for="v in [
                                 { key: 'papan', label: 'Papan', icon: Columns3 },
@@ -258,7 +258,7 @@ const people = (t: LiveTicket) => (t.technicians.length ? t.technicians.join(', 
 
                 <!-- Gamas and ODP alerts: the network-wide view -->
                 <div v-if="incidents.length || odpAlerts.length" class="grid gap-3 lg:grid-cols-2">
-                    <section v-if="incidents.length" class="rounded-lg border p-3">
+                    <section v-if="incidents.length" class="rounded-lg border bg-card p-3">
                         <h2 class="mb-2 text-sm font-semibold">Gamas aktif</h2>
                         <ul class="divide-y">
                             <li v-for="g in incidents" :key="g.number" class="flex items-start gap-2 py-2 text-sm">
@@ -293,7 +293,7 @@ const people = (t: LiveTicket) => (t.technicians.length ? t.technicians.join(', 
                             </li>
                         </ul>
                     </section>
-                    <section v-if="odpAlerts.length" class="rounded-lg border p-3">
+                    <section v-if="odpAlerts.length" class="rounded-lg border bg-card p-3">
                         <h2 class="text-sm font-semibold">ODP waspada</h2>
                         <p class="mb-2 text-xs text-muted-foreground">
                             Beberapa gangguan terbuka di satu ODP: mungkin masalah di ODP atau jalur sebelumnya.
@@ -362,7 +362,7 @@ const people = (t: LiveTicket) => (t.technicians.length ? t.technicians.join(', 
                     <button type="button" class="font-medium text-foreground underline" @click="clearFilters">Hapus filter</button>
                 </p>
 
-                <p v-if="!tickets.length" class="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
+                <p v-if="!tickets.length" class="rounded-lg border border-dashed bg-card p-10 text-center text-sm text-muted-foreground">
                     Tidak ada tiket yang sedang berjalan.
                 </p>
 
@@ -373,7 +373,7 @@ const people = (t: LiveTicket) => (t.technicians.length ? t.technicians.join(', 
                             <span v-html="stageSvg(col.stage, 15)" />{{ stageLabels[col.stage] }}
                             <span class="ml-auto rounded-full bg-background px-2 text-xs tabular-nums">{{ col.items.length }}</span>
                         </h2>
-                        <p v-if="!col.items.length" class="rounded-md border border-dashed p-3 text-center text-xs text-muted-foreground">
+                        <p v-if="!col.items.length" class="rounded-md border border-dashed bg-card p-3 text-center text-xs text-muted-foreground">
                             Tidak ada.
                         </p>
                         <ul v-else class="flex flex-col gap-2">
@@ -434,7 +434,7 @@ const people = (t: LiveTicket) => (t.technicians.length ? t.technicians.join(', 
                 </div>
 
                 <!-- Table -->
-                <div v-else class="overflow-hidden rounded-lg border">
+                <div v-else class="overflow-hidden rounded-lg border bg-card">
                     <table class="w-full text-sm">
                         <thead class="bg-muted/50 text-left text-xs text-muted-foreground">
                             <tr>

@@ -78,11 +78,11 @@ const { needsApproval, deleteLabel } = useApproval();
         </div>
 
         <div class="grid grid-cols-2 gap-3">
-            <div class="rounded-md border p-3">
+            <div class="rounded-md border bg-card p-3">
                 <div class="text-xs text-muted-foreground">Panjang</div>
                 <div class="text-xl font-semibold tabular-nums">{{ formatLength(cable.length_m) }}</div>
             </div>
-            <div class="rounded-md border p-3">
+            <div class="rounded-md border bg-card p-3">
                 <div class="text-xs text-muted-foreground">Kapasitas</div>
                 <div class="text-xl font-semibold tabular-nums">{{ cable.cores }} core</div>
             </div>
@@ -134,7 +134,7 @@ const { needsApproval, deleteLabel } = useApproval();
                 </span>
             </div>
             <div class="flex flex-col gap-2">
-                <div v-for="tube in tubes" :key="tube.number" class="rounded-md border">
+                <div v-for="tube in tubes" :key="tube.number" class="rounded-md border bg-card">
                     <div v-if="tubes.length > 1" class="flex items-center gap-2 border-b px-2 py-1 text-xs font-medium">
                         <span class="core-dot size-3" :style="{ '--c': tube.color.hex }" />
                         Tube {{ tube.number }} · {{ tube.color.name }}

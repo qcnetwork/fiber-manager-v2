@@ -97,7 +97,7 @@ function printSheet() {
                     <Link href="/map"><ArrowLeft class="size-4" /> Peta</Link>
                 </Button>
                 <Button size="sm" @click="printSheet"><Printer class="size-4" /> Cetak / PDF</Button>
-                <div class="inline-flex rounded-md border p-0.5" role="group" aria-label="Tampilan">
+                <div class="inline-flex rounded-md border bg-card p-0.5" role="group" aria-label="Tampilan">
                     <button
                         type="button"
                         class="inline-flex items-center gap-1.5 rounded px-2 py-1 text-sm"
@@ -148,11 +148,11 @@ function printSheet() {
                 </div>
             </section>
 
-            <p v-if="!rows.length" class="rounded-md border p-4 text-sm text-muted-foreground">
+            <p v-if="!rows.length" class="rounded-md border bg-card p-4 text-sm text-muted-foreground">
                 {{ isCable ? 'Kabel ini belum punya data core.' : 'Belum ada core yang disambung di titik ini.' }}
             </p>
 
-            <p v-else-if="!visibleRows.length" class="rounded-md border p-4 text-sm text-muted-foreground">Tidak ada baris yang cocok.</p>
+            <p v-else-if="!visibleRows.length" class="rounded-md border bg-card p-4 text-sm text-muted-foreground">Tidak ada baris yang cocok.</p>
 
             <!-- Diagram -->
             <template v-else-if="view === 'diagram'">
@@ -161,7 +161,7 @@ function printSheet() {
             </template>
 
             <!-- Sheet -->
-            <div v-else class="overflow-x-auto rounded-md border print:overflow-visible print:rounded-none">
+            <div v-else class="overflow-x-auto rounded-md border bg-card print:overflow-visible print:rounded-none">
                 <table class="w-full text-sm print:text-[10px]">
                     <thead class="bg-muted/60 text-left text-xs print:bg-gray-100">
                         <tr>

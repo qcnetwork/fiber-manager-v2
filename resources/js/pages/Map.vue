@@ -9,6 +9,7 @@ import CustomerPanel from '@/components/map/CustomerPanel.vue';
 import DraftBar from '@/components/map/DraftBar.vue';
 import DraftPanel from '@/components/map/DraftPanel.vue';
 import JointPanel from '@/components/map/JointPanel.vue';
+import MapToolButton from '@/components/map/MapToolButton.vue';
 import MoveCustomerDialog from '@/components/map/MoveCustomerDialog.vue';
 import NearestPanel from '@/components/map/NearestPanel.vue';
 import NetworkMap from '@/components/map/NetworkMap.vue';
@@ -1133,10 +1134,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     />
 
                     <!-- Phones: no page header, so the menu floats over the map (the zoom buttons are hidden there; pinch instead). -->
-                    <SidebarTrigger
-                        v-if="!toolbarHidden"
-                        class="absolute top-2 left-2 z-10 size-10 rounded-full border bg-background shadow-sm md:hidden"
-                    />
+                    <SidebarTrigger v-if="!toolbarHidden" class="absolute top-2 left-2 z-10 size-11 rounded-full map-glass md:hidden" />
                     <!-- Something waits on the approval page: a dot on the phone menu button. -->
                     <span
                         v-if="!toolbarHidden && approvalCount"
@@ -1146,7 +1144,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <!-- Approver looking at a batch, or changing one of its items before approving it. -->
                     <div
                         v-if="!monitoring && (overlayBatch !== null || approvalError)"
-                        class="absolute top-14 left-1/2 z-20 flex w-[calc(100%-1rem)] max-w-lg -translate-x-1/2 items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 shadow-md md:top-14 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100"
+                        class="absolute top-14 left-1/2 z-20 flex w-[calc(100%-1rem)] max-w-lg -translate-x-1/2 items-center gap-2 rounded-2xl bg-amber-50/85 px-4 py-2.5 text-sm text-amber-900 shadow-[0_0_0_0.5px_rgb(180_83_9/0.25),0_4px_16px_rgb(0_0_0/0.12)] backdrop-blur-xl md:top-14 dark:bg-amber-950/80 dark:text-amber-100"
                         :class="panelOpen && 'max-md:hidden'"
                     >
                         <span v-if="approvalError" class="flex-1">Request tidak bisa dibuka: {{ approvalError }}</span>
@@ -1172,8 +1170,8 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <!-- Toolbar hidden for a clear map: one button brings it back (bottom right on phones, top left on desktop). -->
                     <Button
                         v-if="toolbarHidden"
-                        variant="secondary"
-                        class="absolute right-3 bottom-[calc(env(safe-area-inset-bottom)+1.75rem)] z-10 h-11 rounded-full border px-4 shadow-lg @2xl/map:top-2 @2xl/map:right-auto @2xl/map:bottom-auto @2xl/map:left-14 @2xl/map:h-10 @2xl/map:rounded-md @2xl/map:shadow-sm"
+                        variant="ghost"
+                        class="absolute right-3 bottom-[calc(env(safe-area-inset-bottom)+1.75rem)] z-10 h-11 rounded-full map-glass px-4 @2xl/map:top-2 @2xl/map:right-auto @2xl/map:bottom-auto @2xl/map:left-14 @2xl/map:h-10"
                         :class="panelOpen && 'max-md:hidden'"
                         title="Tampilkan pencarian dan menu"
                         @click="toolbarHidden = false"
@@ -1199,14 +1197,14 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                                     :placeholder="
                                         monitoring ? 'Nomor tiket, pelanggan, kode ODP…' : 'Kode, nama, alamat, catatan, koordinat, link Maps…'
                                     "
-                                    class="h-11 rounded-full bg-background pl-9 text-base shadow-lg @2xl/map:h-10 @2xl/map:rounded-md @2xl/map:pl-8 @2xl/map:text-sm @2xl/map:shadow-sm"
+                                    class="h-11 rounded-full border-0 map-glass pl-9 text-base @2xl/map:h-10 @2xl/map:pl-8 @2xl/map:text-sm"
                                     @keydown.enter="queryIsLocation && nearestFromQuery()"
                                 />
                             </div>
                             <Button
-                                variant="secondary"
+                                variant="ghost"
                                 size="icon"
-                                class="size-11 shrink-0 rounded-full border shadow-lg @2xl/map:size-10 @2xl/map:rounded-md @2xl/map:shadow-sm"
+                                class="size-11 shrink-0 rounded-full map-glass @2xl/map:size-10"
                                 title="Sembunyikan menu (peta penuh)"
                                 @click="toolbarHidden = true"
                             >
@@ -1216,11 +1214,11 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                             <!-- Results open upwards on phones, so they stay above the keyboard and the thumb. -->
                             <div
                                 v-if="queryIsLocation"
-                                class="absolute bottom-full mb-1 w-full overflow-hidden rounded-md border bg-background text-sm shadow-lg @2xl/map:top-full @2xl/map:bottom-auto @2xl/map:mt-1 @2xl/map:mb-0"
+                                class="absolute bottom-full mb-2 w-full overflow-hidden rounded-2xl map-glass text-sm @2xl/map:top-full @2xl/map:bottom-auto @2xl/map:mt-2 @2xl/map:mb-0"
                             >
                                 <button
                                     type="button"
-                                    class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted"
+                                    class="flex w-full items-center gap-2 px-4 py-2.5 text-left hover:bg-foreground/5"
                                     @click="nearestFromQuery"
                                 >
                                     <Radar class="size-4 shrink-0" /> Cari ODP terdekat dari lokasi ini
@@ -1228,12 +1226,12 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                             </div>
                             <ul
                                 v-if="searchResults.length || ticketResults.length"
-                                class="absolute bottom-full mb-1 max-h-[50svh] w-full overflow-y-auto rounded-md border bg-background text-sm shadow-lg @2xl/map:top-full @2xl/map:bottom-auto @2xl/map:mt-1 @2xl/map:mb-0"
+                                class="absolute bottom-full mb-2 max-h-[50svh] w-full overflow-y-auto rounded-2xl map-glass p-1 text-sm @2xl/map:top-full @2xl/map:bottom-auto @2xl/map:mt-2 @2xl/map:mb-0"
                             >
                                 <li v-for="t in ticketResults" :key="'t' + t.number">
                                     <button
                                         type="button"
-                                        class="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted @2xl/map:py-2"
+                                        class="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left hover:bg-foreground/5 @2xl/map:py-2"
                                         @click="pickTicketResult(t)"
                                     >
                                         <span
@@ -1253,7 +1251,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                                 <li v-for="r in searchResults" :key="r.kind + r.id">
                                     <button
                                         type="button"
-                                        class="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-muted @2xl/map:py-2"
+                                        class="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left hover:bg-foreground/5 @2xl/map:py-2"
                                         @click="pickSearchResult(r)"
                                     >
                                         <span
@@ -1277,86 +1275,87 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         <div
                             class="pointer-events-auto -mx-2 flex scrollbar-none gap-2 overflow-x-auto px-2 pb-1 *:shrink-0 @2xl/map:mx-0 @2xl/map:flex-wrap @2xl/map:overflow-visible @2xl/map:px-0 @2xl/map:pb-0"
                         >
-                            <!-- Mode switch: first in the row, so it stays in reach on phones too. -->
+                            <!-- Mode switch: first in the row, so it stays in reach on phones too. iOS-style segmented control. -->
                             <div
                                 role="group"
                                 aria-label="Mode peta"
-                                class="flex h-10 items-center gap-0.5 rounded-md border bg-secondary p-0.5 shadow-sm"
+                                class="flex h-11 items-center gap-0.5 rounded-full map-glass p-1 @2xl/map:h-10"
                                 :title="editing ? 'Simpan atau batalkan isian dulu untuk pindah mode' : undefined"
                             >
-                                <button
+                                <MapToolButton
                                     v-for="v in mapViews"
                                     :key="v.key"
-                                    type="button"
-                                    class="flex h-full items-center gap-1.5 rounded px-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                                    :class="
-                                        mapView === v.key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                                    "
-                                    :aria-pressed="mapView === v.key"
+                                    variant="segment"
+                                    :icon="viewIcons[v.key]"
+                                    :label="v.label"
                                     :title="v.description"
+                                    :active="mapView === v.key"
                                     :disabled="editing && mapView !== v.key"
                                     @click="setMapView(v.key)"
-                                >
-                                    <component :is="viewIcons[v.key]" class="size-4" />
-                                    {{ v.label }}
-                                </button>
+                                />
                             </div>
-                            <Button v-if="!monitoring" size="sm" variant="secondary" class="h-10 border shadow-sm" @click="startNearest"
-                                ><Radar class="size-4" /> Terdekat</Button
-                            >
-                            <Button
-                                v-if="monitoring"
-                                size="sm"
-                                variant="secondary"
-                                class="h-10 border shadow-sm"
-                                title="Tiket berjalan dari Ticketing"
-                                @click="startTickets"
-                            >
-                                <Ticket class="size-4" /> Tiket
+                            <MapToolButton v-if="!monitoring" :icon="Radar" label="Terdekat" title="Cari ODP terdekat" @click="startNearest" />
+                            <MapToolButton v-if="monitoring" :icon="Ticket" label="Tiket" title="Tiket berjalan dari Ticketing" @click="startTickets">
                                 <span
                                     v-if="openTicketCount"
-                                    class="rounded-full bg-red-600 px-1.5 text-[11px] leading-4 font-semibold text-white tabular-nums"
+                                    class="ml-1.5 rounded-full bg-red-600 px-1.5 text-[11px] leading-4 font-semibold text-white tabular-nums"
                                     :title="
                                         ticketsFiltered ? `${filteredTickets.length} dari ${openTicketCount} tiket tampil (filter aktif)` : undefined
                                     "
                                     >{{ ticketsFiltered ? `${filteredTickets.length}/${openTicketCount}` : openTicketCount }}</span
                                 >
-                            </Button>
-                            <Button
-                                size="sm"
-                                variant="secondary"
-                                class="h-10 border shadow-sm @2xl/map:w-10 @2xl/map:px-0"
-                                title="Lokasi saya"
+                            </MapToolButton>
+                            <MapToolButton
+                                :icon="locatingMe ? LoaderCircle : Crosshair"
+                                :spin="locatingMe"
+                                label="Lokasi saya"
                                 :disabled="locatingMe"
                                 @click="showMyLocation"
-                            >
-                                <LoaderCircle v-if="locatingMe" class="size-4 animate-spin" />
-                                <Crosshair v-else class="size-4" />
-                                <span class="@2xl/map:hidden">Lokasi saya</span>
-                            </Button>
-                            <Button
+                            />
+                            <MapToolButton
                                 v-if="canFullscreen"
-                                size="sm"
-                                variant="secondary"
-                                class="h-10 border shadow-sm @2xl/map:w-10 @2xl/map:px-0"
-                                :title="isFullscreen ? 'Keluar dari layar penuh' : 'Layar penuh'"
+                                :icon="isFullscreen ? Minimize : Maximize"
+                                :label="isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'"
                                 @click="toggleFullscreen()"
+                            />
+                            <div
+                                v-if="!monitoring && can.edit"
+                                role="group"
+                                aria-label="Tambah ke peta"
+                                class="flex h-11 items-center gap-0.5 rounded-full map-glass p-1 @2xl/map:h-10"
                             >
-                                <Minimize v-if="isFullscreen" class="size-4" />
-                                <Maximize v-else class="size-4" />
-                                <span class="@2xl/map:hidden">{{ isFullscreen ? 'Keluar layar penuh' : 'Layar penuh' }}</span>
-                            </Button>
-                            <template v-if="!monitoring && can.edit">
-                                <Button size="sm" class="h-10 shadow-sm" @click="startCreate('odc')"><Box class="size-4" /> ODC</Button>
-                                <Button size="sm" class="h-10 shadow-sm" @click="startCreate('odp')"><CircleDot class="size-4" /> ODP</Button>
-                                <Button size="sm" class="h-10 shadow-sm" @click="startCreate('joint')"><Diamond class="size-4" /> Joint/Roset</Button>
-                                <Button size="sm" class="h-10 shadow-sm" @click="startCable()"><Spline class="size-4" /> Kabel</Button>
-                            </template>
-                            <NativeSelect v-if="areas.length > 1" v-model="filters.area_id" class="h-10 w-auto shadow-sm">
+                                <MapToolButton variant="segment" accent :icon="Box" label="ODC" title="Tambah ODC" @click="startCreate('odc')" />
+                                <MapToolButton
+                                    variant="segment"
+                                    accent
+                                    :icon="CircleDot"
+                                    label="ODP"
+                                    title="Tambah ODP"
+                                    @click="startCreate('odp')"
+                                />
+                                <MapToolButton
+                                    variant="segment"
+                                    accent
+                                    :icon="Diamond"
+                                    label="Joint/Roset"
+                                    title="Tambah joint box atau roset"
+                                    @click="startCreate('joint')"
+                                />
+                                <MapToolButton variant="segment" accent :icon="Spline" label="Kabel" title="Gambar kabel" @click="startCable()" />
+                            </div>
+                            <NativeSelect
+                                v-if="areas.length > 1"
+                                v-model="filters.area_id"
+                                class="h-11 w-auto rounded-full border-0 map-glass px-4 @2xl/map:h-10"
+                            >
                                 <option :value="null">Semua area</option>
                                 <option v-for="area in areas" :key="area.id" :value="area.id">{{ area.name }}</option>
                             </NativeSelect>
-                            <NativeSelect v-if="!monitoring" v-model="filters.status" class="h-10 w-auto shadow-sm">
+                            <NativeSelect
+                                v-if="!monitoring"
+                                v-model="filters.status"
+                                class="h-11 w-auto rounded-full border-0 map-glass px-4 @2xl/map:h-10"
+                            >
                                 <option value="">Semua status</option>
                                 <option value="aktif">Aktif</option>
                                 <option value="rencana">Rencana</option>
@@ -1368,7 +1367,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <!-- Legend -->
                     <div
                         v-show="!toolbarHidden"
-                        class="absolute right-2 bottom-6 z-10 hidden rounded-md border bg-background/90 p-2 text-xs shadow-sm @2xl/map:block"
+                        class="absolute right-2 bottom-6 z-10 hidden space-y-0.5 rounded-2xl map-glass px-3 py-2.5 text-xs @2xl/map:block"
                     >
                         <template v-if="monitoring">
                             <div class="mb-1 font-semibold">Tiket berjalan</div>
@@ -1404,14 +1403,14 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                     <div
                         v-if="truncated"
                         :class="toolbarOnMap && '@max-2xl/map:bottom-32'"
-                        class="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-md bg-amber-100 px-3 py-1 text-xs text-amber-900 shadow-sm"
+                        class="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-full map-glass px-3.5 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
                     >
                         Terlalu banyak titik di layar — perbesar peta untuk melihat semuanya.
                     </div>
                     <div
                         v-else-if="showCustomers && (zoom < CUSTOMER_MIN_ZOOM || customersTruncated)"
                         :class="toolbarOnMap && '@max-2xl/map:bottom-32'"
-                        class="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-md bg-teal-50 px-3 py-1 text-xs text-teal-900 shadow-sm"
+                        class="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-full map-glass px-3.5 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-300"
                     >
                         {{
                             zoom < CUSTOMER_MIN_ZOOM
@@ -1424,7 +1423,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                 <!-- Panel: bottom sheet on phones (half height so the map stays usable, tap the handle to expand), right column on desktop -->
                 <aside
                     v-if="panelOpen"
-                    class="absolute inset-x-0 bottom-0 z-20 overflow-y-auto overscroll-contain rounded-t-2xl border-t bg-background px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-2xl transition-[max-height] duration-200 md:static md:max-h-none md:w-96 md:rounded-none md:border-t-0 md:border-l md:p-4 md:shadow-none"
+                    class="map-panel absolute inset-x-0 bottom-0 z-20 overflow-y-auto overscroll-contain rounded-t-[28px] bg-background px-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-[0_-8px_32px_rgb(0_0_0/0.18)] transition-[max-height] duration-300 ease-out md:static md:max-h-none md:w-96 md:rounded-none md:border-l md:p-4 md:shadow-none"
                     :class="sheetExpanded ? 'max-h-[88%]' : 'max-h-[45%]'"
                 >
                     <button
@@ -1433,7 +1432,7 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         :title="sheetExpanded ? 'Perkecil panel' : 'Perbesar panel'"
                         @click="sheetExpanded = !sheetExpanded"
                     >
-                        <span class="h-1.5 w-10 rounded-full bg-muted-foreground/40" />
+                        <span class="h-[5px] w-9 rounded-full bg-muted-foreground/35" />
                     </button>
                     <div
                         v-if="

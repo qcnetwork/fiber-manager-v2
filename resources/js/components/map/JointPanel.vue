@@ -68,7 +68,7 @@ const { needsApproval, deleteLabel } = useApproval();
 
         <div>
             <h3 class="mb-2 text-sm font-semibold">Kabel tersambung ({{ detail.cables.length }})</h3>
-            <ul v-if="detail.cables.length" class="divide-y rounded-md border text-sm">
+            <ul v-if="detail.cables.length" class="divide-y rounded-md border bg-card text-sm">
                 <li v-for="cable in detail.cables" :key="cable.id">
                     <button
                         type="button"

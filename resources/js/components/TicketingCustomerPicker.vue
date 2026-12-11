@@ -46,7 +46,7 @@ onMounted(search);
             <LoaderCircle v-if="loading" class="absolute top-2.5 right-2.5 size-4 animate-spin text-muted-foreground" />
         </div>
         <p v-if="failed" class="text-xs text-red-600">Pencarian gagal, coba lagi.</p>
-        <ul v-else-if="results.length" class="max-h-64 divide-y overflow-y-auto rounded-md border">
+        <ul v-else-if="results.length" class="max-h-64 divide-y overflow-y-auto rounded-md border bg-card">
             <li v-for="c in results" :key="c.ticketing_id">
                 <button type="button" class="flex w-full flex-col items-start px-3 py-2 text-left hover:bg-muted" @click="emit('pick', c)">
                     <span class="text-sm font-medium"

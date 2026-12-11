@@ -301,7 +301,7 @@ const formatDate = (iso: string) =>
                     }}
                 </p>
 
-                <form v-if="editing" class="flex flex-col gap-2 rounded-md border p-3" @submit.prevent="saveEdit(current)">
+                <form v-if="editing" class="flex flex-col gap-2 rounded-md border bg-card p-3" @submit.prevent="saveEdit(current)">
                     <Input v-model="editCaption" placeholder="Keterangan foto (opsional)" class="h-9" maxlength="255" :disabled="saving" />
                     <div class="flex items-center gap-2">
                         <img v-if="replacementPreview" :src="replacementPreview" alt="Foto pengganti" class="size-16 rounded border object-cover" />

@@ -163,7 +163,7 @@ const { saveLabel } = useApproval();
             </div>
         </div>
 
-        <div class="grid gap-2 rounded-md border p-3">
+        <div class="grid gap-2 rounded-md border bg-card p-3">
             <div class="flex items-center justify-between gap-2">
                 <Label>Lokasi rumah</Label>
                 <div class="flex gap-1">

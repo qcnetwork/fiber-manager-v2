@@ -139,7 +139,7 @@ const MAX_SHOWN = 200;
                                 type="file"
                                 accept=".xlsx,.kml,.kmz"
                                 required
-                                class="block w-full rounded-md border border-input bg-background text-sm file:mr-3 file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
+                                class="block w-full rounded-xl border border-input bg-card text-sm file:mr-3 file:border-0 file:bg-muted file:px-3 file:py-2 file:text-sm file:font-medium"
                                 @change="form.file = ($event.target as HTMLInputElement).files?.[0] ?? null"
                             />
                             <InputError :message="form.errors.file" />
@@ -209,7 +209,7 @@ const MAX_SHOWN = 200;
                     <div v-for="(list, title) in { Kesalahan: result.errors, Dilewati: result.skipped }" :key="title">
                         <template v-if="list.length">
                             <h3 class="mb-1 font-semibold">{{ title }} ({{ list.length }})</h3>
-                            <div class="max-h-80 overflow-auto rounded-md border">
+                            <div class="max-h-80 overflow-auto rounded-md border bg-card">
                                 <table class="w-full text-left text-sm">
                                     <tbody class="divide-y">
                                         <tr v-for="(issue, i) in list.slice(0, MAX_SHOWN)" :key="i">
