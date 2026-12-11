@@ -63,7 +63,7 @@ function resetToDefaults() {
                 <fieldset>
                     <legend class="text-sm font-medium">Mode Infrastruktur</legend>
                     <p class="mb-2 text-xs text-muted-foreground">Jaringan lengkap dengan alat edit.</p>
-                    <ul class="divide-y rounded-md border">
+                    <ul class="divide-y rounded-md border bg-card">
                         <li v-for="layer in mapLayerToggles" :key="layer.key">
                             <Label :for="`layer-${layer.key}`" class="flex cursor-pointer items-start gap-3 p-3 font-normal">
                                 <Checkbox :id="`layer-${layer.key}`" v-model:checked="form[layer.key]" class="mt-0.5" />
@@ -81,7 +81,7 @@ function resetToDefaults() {
                     <p class="mb-2 text-xs text-muted-foreground">
                         Tiket berjalan di atas jaringan yang dipudarkan. Joint/roset dan garis bantu tidak ditampilkan di mode ini.
                     </p>
-                    <ul class="divide-y rounded-md border">
+                    <ul class="divide-y rounded-md border bg-card">
                         <li v-for="layer in monitoringLayerToggles" :key="layer.key">
                             <Label :for="`monitoring-${layer.key}`" class="flex cursor-pointer items-start gap-3 p-3 font-normal">
                                 <Checkbox :id="`monitoring-${layer.key}`" v-model:checked="form.monitoring[layer.key]" class="mt-0.5" />

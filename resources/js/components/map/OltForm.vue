@@ -103,7 +103,7 @@ function submit() {
                     </div>
                 </div>
 
-                <div class="grid gap-2 rounded-md border p-3">
+                <div class="grid gap-2 rounded-md border bg-card p-3">
                     <div class="flex items-center justify-between">
                         <Label>Kartu PON ({{ totalPorts }} port)</Label>
                         <Button type="button" variant="outline" size="sm" @click="addCard"><Plus class="size-4" /> Kartu</Button>
@@ -135,7 +135,7 @@ function submit() {
                         id="olt_notes"
                         v-model="form.notes"
                         rows="2"
-                        class="rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                        class="rounded-xl border border-input bg-card px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/20 focus-visible:outline-hidden"
                     />
                 </div>
             </form>

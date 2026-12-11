@@ -71,7 +71,7 @@ const emit = defineEmits<{
             <p v-if="!results.length" class="text-sm text-muted-foreground">
                 Tidak ada ODP dengan port kosong dalam radius {{ radius }} m. Coba perbesar radius.
             </p>
-            <ul v-else class="divide-y rounded-md border text-sm">
+            <ul v-else class="divide-y rounded-md border bg-card text-sm">
                 <li v-for="(odp, i) in results" :key="odp.id">
                     <button type="button" class="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted" @click="emit('select', odp)">
                         <span

@@ -43,8 +43,8 @@ const actionLabel = (item: DraftItem) => activityActions[item.action as Activity
 </script>
 
 <template>
-    <div class="pointer-events-auto w-full rounded-lg border border-orange-300 bg-background shadow-lg dark:border-orange-900">
-        <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left text-sm" @click="open = !open">
+    <div class="pointer-events-auto w-full overflow-hidden rounded-2xl map-glass">
+        <button type="button" class="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm" @click="open = !open">
             <span class="flex size-6 items-center justify-center rounded-full bg-orange-600 text-xs font-semibold text-white tabular-nums">
                 {{ items.length }}
             </span>
@@ -53,7 +53,7 @@ const actionLabel = (item: DraftItem) => activityActions[item.action as Activity
             <ChevronDown v-else class="size-4" />
         </button>
 
-        <div v-if="open" class="flex flex-col gap-2 border-t px-3 py-2">
+        <div v-if="open" class="flex flex-col gap-2 border-t border-foreground/10 px-3.5 py-2.5">
             <ul class="flex max-h-48 flex-col gap-0.5 overflow-y-auto text-sm">
                 <li v-for="item in items" :key="item.id">
                     <button
@@ -75,7 +75,7 @@ const actionLabel = (item: DraftItem) => activityActions[item.action as Activity
                 rows="2"
                 maxlength="1000"
                 placeholder="Catatan untuk admin (opsional)"
-                class="rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                class="rounded-xl border border-input bg-card px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/20 focus-visible:outline-hidden"
             />
             <div class="flex gap-2">
                 <Button size="sm" class="flex-1" :disabled="sending" @click="submit">

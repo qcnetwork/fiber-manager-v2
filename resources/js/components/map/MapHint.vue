@@ -29,13 +29,13 @@ watch(open, (value) => {
 </script>
 
 <template>
-    <div class="rounded-md bg-muted text-xs text-muted-foreground">
-        <button type="button" class="flex w-full items-center gap-1.5 px-2 py-1.5 text-left font-medium" :aria-expanded="open" @click="open = !open">
+    <div class="rounded-xl bg-muted/70 text-xs text-muted-foreground">
+        <button type="button" class="flex w-full items-center gap-1.5 px-3 py-2 text-left font-medium" :aria-expanded="open" @click="open = !open">
             <Info class="size-3.5 shrink-0" />
             <span class="flex-1">{{ title }}</span>
             <ChevronDown class="size-3.5 shrink-0 transition-transform" :class="open && 'rotate-180'" />
         </button>
-        <div v-if="open" class="px-2 pb-2">
+        <div v-if="open" class="px-3 pb-2.5">
             <slot />
         </div>
     </div>

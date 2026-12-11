@@ -239,7 +239,7 @@ const { saveLabel } = useApproval();
                     :key="key"
                     type="button"
                     class="rounded-md border px-3 py-2 text-sm"
-                    :class="form.type === key ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted'"
+                    :class="form.type === key ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted'"
                     @click="form.type = key as SpliceBoxType"
                 >
                     {{ t.label }}
@@ -306,7 +306,7 @@ const { saveLabel } = useApproval();
             <p v-if="!nearbyCables.length" class="text-xs text-muted-foreground">
                 Tidak ada kabel dalam radius {{ nearbyRadius }} m dari lokasi ini.
             </p>
-            <div v-else class="flex flex-col gap-1 rounded-md border p-2">
+            <div v-else class="flex flex-col gap-1 rounded-md border bg-card p-2">
                 <label
                     v-for="cable in nearbyCables"
                     :key="cable.id"
@@ -434,7 +434,7 @@ const { saveLabel } = useApproval();
                 id="notes"
                 v-model="form.notes"
                 rows="2"
-                class="rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                class="rounded-xl border border-input bg-card px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/20 focus-visible:outline-hidden"
             />
             <InputError :message="form.errors.notes" />
         </div>

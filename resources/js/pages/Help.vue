@@ -236,11 +236,11 @@ const rich = (text: string) =>
                 </a>
             </nav>
 
-            <p v-if="!visible.length" class="rounded-md border px-4 py-6 text-center text-sm text-muted-foreground">
+            <p v-if="!visible.length" class="rounded-md border bg-card px-4 py-6 text-center text-sm text-muted-foreground">
                 Tidak ada bagian panduan yang cocok dengan "{{ query }}".
             </p>
 
-            <section v-for="s in visible" :id="s.id" :key="s.id" class="scroll-mt-4 rounded-xl border p-4 sm:p-5">
+            <section v-for="s in visible" :id="s.id" :key="s.id" class="scroll-mt-4 rounded-xl border bg-card p-4 sm:p-5">
                 <h2 class="flex items-center gap-2 text-base font-semibold"><component :is="s.icon" class="size-5 text-primary" /> {{ s.title }}</h2>
                 <p v-if="s.intro" class="mt-2 text-sm text-muted-foreground">{{ s.intro }}</p>
 

@@ -75,7 +75,7 @@ const portClass = (port: OltPort) =>
             </div>
             <p v-if="!pop.olts.length" class="text-sm text-muted-foreground">Belum ada OLT di POP ini.</p>
 
-            <div v-for="olt in pop.olts" :key="olt.id" class="mb-3 rounded-md border p-3">
+            <div v-for="olt in pop.olts" :key="olt.id" class="mb-3 rounded-md border bg-card p-3">
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
                         <div class="truncate font-semibold">{{ olt.code }}</div>
@@ -112,7 +112,7 @@ const portClass = (port: OltPort) =>
                     </div>
                 </div>
 
-                <ul v-if="olt.ports.some((p) => p.odcs.length)" class="mt-2 divide-y rounded-md border text-sm">
+                <ul v-if="olt.ports.some((p) => p.odcs.length)" class="mt-2 divide-y rounded-md border bg-card text-sm">
                     <template v-for="port in olt.ports" :key="port.id">
                         <li v-for="odc in port.odcs" :key="odc.id">
                             <button

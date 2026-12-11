@@ -102,7 +102,7 @@ const { saveLabel } = useApproval();
                             :key="key"
                             type="button"
                             class="rounded-md border px-2 py-1.5 text-sm"
-                            :class="form.status === key ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted'"
+                            :class="form.status === key ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:bg-muted'"
                             :disabled="!canEdit"
                             @click="form.status = key"
                         >
@@ -130,7 +130,7 @@ const { saveLabel } = useApproval();
                         <p v-if="traces.length > 1" class="text-xs text-muted-foreground">
                             Core ini dipotong di tengah jalur, jadi membawa {{ traces.length }} jalur terpisah.
                         </p>
-                        <ol v-for="(trace, t) in traces" :key="t" class="rounded-md border p-2 text-sm">
+                        <ol v-for="(trace, t) in traces" :key="t" class="rounded-md border bg-card p-2 text-sm">
                             <li v-if="traces.length > 1" class="pb-1 text-xs font-semibold">Jalur {{ t + 1 }}</li>
                             <li v-if="trace.start || trace.start_termination" class="pb-1 text-xs text-muted-foreground">
                                 Mulai:

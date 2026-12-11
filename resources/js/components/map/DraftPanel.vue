@@ -63,7 +63,7 @@ const photoOwner = computed<PhotoOwner | null>(() =>
 
         <dl
             v-if="main && changeLines(main.action, main.changes).length"
-            class="grid grid-cols-[auto_1fr] gap-x-3 rounded-md border px-3 py-2 text-xs"
+            class="grid grid-cols-[auto_1fr] gap-x-3 rounded-md border bg-card px-3 py-2 text-xs"
         >
             <template v-for="line in changeLines(main.action, main.changes)" :key="line.field">
                 <dt class="text-muted-foreground">{{ line.field }}</dt>
@@ -83,7 +83,7 @@ const photoOwner = computed<PhotoOwner | null>(() =>
                 <img
                     :src="item.photo!.thumb_url"
                     alt="Foto sekarang"
-                    class="h-20 w-20 rounded-md border object-cover"
+                    class="h-20 w-20 rounded-md border bg-card object-cover"
                     :class="item.action === 'deleted' && 'opacity-50'"
                     loading="lazy"
                 />
@@ -93,7 +93,7 @@ const photoOwner = computed<PhotoOwner | null>(() =>
                 <img
                     :src="route('approvals.file', { changeRequest: item.id, index: 0 })"
                     alt="Foto baru"
-                    class="h-20 w-20 rounded-md border object-cover"
+                    class="h-20 w-20 rounded-md border bg-card object-cover"
                     loading="lazy"
                 />
             </a>
@@ -104,7 +104,7 @@ const photoOwner = computed<PhotoOwner | null>(() =>
                 <img
                     :src="route('approvals.file', { changeRequest: p.id, index: 0 })"
                     :alt="p.label ?? 'Foto draft'"
-                    class="h-20 w-20 rounded-md border object-cover"
+                    class="h-20 w-20 rounded-md border bg-card object-cover"
                     loading="lazy"
                 />
             </a>

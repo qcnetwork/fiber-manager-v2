@@ -126,7 +126,7 @@ const { needsApproval } = useApproval();
             </ul>
         </MapHint>
 
-        <div class="rounded-md border p-3 text-sm">
+        <div class="rounded-md border bg-card p-3 text-sm">
             <div class="flex items-baseline justify-between">
                 <span class="text-muted-foreground">Panjang</span>
                 <span class="text-xl font-semibold tabular-nums">{{ formatLength(length) }}</span>
@@ -209,7 +209,7 @@ const { needsApproval } = useApproval();
                 id="cable_notes"
                 v-model="form.notes"
                 rows="2"
-                class="rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                class="rounded-xl border border-input bg-card px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/20 focus-visible:outline-hidden"
             />
             <InputError :message="form.errors.notes" />
         </div>

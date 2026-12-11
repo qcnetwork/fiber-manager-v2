@@ -129,7 +129,7 @@ const { needsApproval } = useApproval();
                 <div v-if="loadingList" class="flex items-center gap-2 text-sm text-muted-foreground">
                     <LoaderCircle class="size-4 animate-spin" /> Memuat…
                 </div>
-                <ul v-else-if="choices.length" class="divide-y rounded-md border text-sm">
+                <ul v-else-if="choices.length" class="divide-y rounded-md border bg-card text-sm">
                     <li v-for="odp in choices" :key="odp.id">
                         <button
                             type="button"

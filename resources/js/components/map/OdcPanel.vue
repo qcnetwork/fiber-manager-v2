@@ -103,7 +103,7 @@ const { needsApproval, deleteLabel } = useApproval();
                 <h3 class="text-sm font-semibold">ODP terhubung ({{ detail.odps.length }})</h3>
                 <Button v-if="canEdit" variant="outline" size="sm" @click="emit('addOdp')"><Plus class="size-4" /> ODP</Button>
             </div>
-            <ul v-if="detail.odps.length" class="divide-y rounded-md border text-sm">
+            <ul v-if="detail.odps.length" class="divide-y rounded-md border bg-card text-sm">
                 <li v-for="odp in detail.odps" :key="odp.id">
                     <button
                         type="button"

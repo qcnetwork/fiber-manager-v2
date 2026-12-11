@@ -158,7 +158,7 @@ const emptyText = computed(() =>
     <AppLayout :breadcrumbs="breadcrumbs">
         <div class="flex flex-1 flex-col gap-4 p-4">
             <div class="flex flex-wrap items-center gap-2">
-                <div class="inline-flex rounded-md border p-0.5">
+                <div class="inline-flex rounded-md border bg-card p-0.5">
                     <button
                         v-for="tab in [
                             { key: 'pending', label: 'Menunggu' },
@@ -223,7 +223,7 @@ const emptyText = computed(() =>
                         sejak dibuat.
                     </p>
 
-                    <ul class="flex flex-col divide-y rounded-md border">
+                    <ul class="flex flex-col divide-y rounded-md border bg-card">
                         <li
                             v-for="item in batch.items"
                             :key="item.id"
@@ -284,13 +284,13 @@ const emptyText = computed(() =>
                                     v-if="item.current_photo"
                                     :src="item.current_photo"
                                     alt="Foto sekarang"
-                                    class="h-20 w-20 rounded-md border object-cover"
+                                    class="h-20 w-20 rounded-md border bg-card object-cover"
                                     :class="item.action === 'deleted' && 'opacity-50'"
                                     loading="lazy"
                                 />
                                 <span v-if="item.current_photo && item.photos.length">→</span>
                                 <a v-for="url in item.photos" :key="url" :href="url" target="_blank" rel="noopener">
-                                    <img :src="url" alt="Foto request" class="h-20 w-20 rounded-md border object-cover" loading="lazy" />
+                                    <img :src="url" alt="Foto request" class="h-20 w-20 rounded-md border bg-card object-cover" loading="lazy" />
                                 </a>
                             </div>
                         </li>
@@ -308,7 +308,7 @@ const emptyText = computed(() =>
                             rows="2"
                             maxlength="1000"
                             placeholder="Alasan ditolak (opsional, dilihat teknisi)"
-                            class="rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+                            class="rounded-xl border border-input bg-card px-3 py-2 text-sm focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/20 focus-visible:outline-hidden"
                         />
                         <div class="flex gap-2">
                             <Button size="sm" variant="destructive" :disabled="busy === batch.id" @click="reject(batch)">

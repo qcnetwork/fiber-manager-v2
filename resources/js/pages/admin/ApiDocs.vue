@@ -130,7 +130,7 @@ async function copy(key: keyof typeof samples.value) {
                     coverage.
                 </p>
 
-                <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg border p-4 text-sm">
+                <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg border bg-card p-4 text-sm">
                     <dt class="text-muted-foreground">Base URL</dt>
                     <dd class="font-mono break-all">{{ baseUrl }}</dd>
                     <dt class="text-muted-foreground">Metode</dt>

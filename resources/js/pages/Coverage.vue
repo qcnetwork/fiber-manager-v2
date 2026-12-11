@@ -445,7 +445,7 @@ async function copyResult() {
                             </Button>
                         </div>
 
-                        <ul v-if="geoResults.length" class="mt-3 divide-y rounded-md border text-sm">
+                        <ul v-if="geoResults.length" class="mt-3 divide-y rounded-md border bg-card text-sm">
                             <li v-for="(g, i) in geoResults" :key="i">
                                 <button
                                     type="button"
@@ -483,7 +483,7 @@ async function copyResult() {
 
                             <div v-if="result.available.length">
                                 <h2 class="mb-1 text-sm font-semibold">ODP yang bisa dipakai</h2>
-                                <ul class="divide-y rounded-md border text-sm">
+                                <ul class="divide-y rounded-md border bg-card text-sm">
                                     <li v-for="(odp, i) in result.available" :key="odp.id" class="flex items-center gap-3 px-3 py-2">
                                         <span
                                             class="flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold"
@@ -529,7 +529,7 @@ async function copyResult() {
 
                             <div v-if="result.full.length && !result.available.length">
                                 <h2 class="mb-1 text-sm font-semibold">ODP terdekat (penuh)</h2>
-                                <ul class="divide-y rounded-md border text-sm">
+                                <ul class="divide-y rounded-md border bg-card text-sm">
                                     <li v-for="odp in result.full" :key="odp.id" class="flex items-center gap-3 px-3 py-2">
                                         <button
                                             type="button"
@@ -598,7 +598,7 @@ async function copyResult() {
 
                 <!-- Map -->
                 <div class="relative min-h-[260px] flex-1">
-                    <SidebarTrigger class="absolute top-2 left-2 z-10 size-10 rounded-full border bg-background shadow-sm md:hidden" />
+                    <SidebarTrigger class="absolute top-2 left-2 z-10 size-11 rounded-full map-glass md:hidden" />
                     <!-- Panel hidden for a clear map: this brings it back (bottom right on phones, top left on desktop). -->
                     <Button
                         v-if="panelHidden"

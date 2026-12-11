@@ -348,7 +348,7 @@ const { saveLabel, needsApproval } = useApproval();
             </div>
 
             <!-- Splices made here -->
-            <ul v-if="data.splices.length" class="divide-y rounded-md border text-sm">
+            <ul v-if="data.splices.length" class="divide-y rounded-md border bg-card text-sm">
                 <li v-for="s in data.splices" :key="s.id" class="flex items-center gap-2 px-2 py-1.5">
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-x-1.5">
@@ -457,7 +457,7 @@ const { saveLabel, needsApproval } = useApproval();
                     </div>
                 </div>
 
-                <ul v-if="data.terminations.length" class="divide-y rounded-md border text-sm">
+                <ul v-if="data.terminations.length" class="divide-y rounded-md border bg-card text-sm">
                     <li v-for="t in data.terminations" :key="t.id" class="flex items-center gap-2 px-2 py-1.5">
                         <div class="min-w-0 flex-1">
                             <div class="flex flex-wrap items-center gap-x-1.5">

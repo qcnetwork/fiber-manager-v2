@@ -222,3 +222,153 @@
 .map-monitoring.map-zoom-far .net-icon:not(.ticket-icon) > * {
     scale: 0.5;
 }
+
+/*
+ * Leaflet's own controls in the same iOS-like frosted style as the map toolbar (see `map-glass` in app.css):
+ * rounded glass cards with hairline separators instead of Leaflet's square white boxes.
+ */
+.leaflet-container {
+    font-family: inherit;
+}
+
+.leaflet-touch .leaflet-bar,
+.leaflet-touch .leaflet-control-layers,
+.leaflet-bar,
+.leaflet-control-layers {
+    border: none;
+    border-radius: 14px;
+    overflow: hidden;
+    background: rgb(255 255 255 / 0.78);
+    --glass: blur(24px) saturate(1.8);
+    backdrop-filter: var(--glass);
+    box-shadow:
+        0 0 0 0.5px rgb(0 0 0 / 0.08),
+        0 4px 16px rgb(0 0 0 / 0.12);
+    color: #1c1c1e;
+}
+
+.leaflet-touch .leaflet-bar a,
+.leaflet-bar a {
+    width: 40px;
+    height: 40px;
+    line-height: 40px;
+    background: transparent;
+    color: inherit;
+    font-weight: 400;
+    border-bottom: 0.5px solid rgb(60 60 67 / 0.18);
+    transition: background-color 0.15s;
+}
+
+.leaflet-bar a:last-child {
+    border-bottom: none;
+}
+
+.leaflet-bar a:hover,
+.leaflet-bar a:focus-visible {
+    background: rgb(120 120 128 / 0.14);
+}
+
+.leaflet-bar a:active {
+    background: rgb(120 120 128 / 0.24);
+}
+
+.leaflet-touch .leaflet-bar a:first-child,
+.leaflet-touch .leaflet-bar a:last-child {
+    border-radius: 0;
+}
+
+.leaflet-touch .leaflet-control-layers-toggle,
+.leaflet-control-layers-toggle {
+    width: 40px;
+    height: 40px;
+    background-size: 20px 20px;
+}
+
+.leaflet-control-layers-expanded {
+    padding: 8px 14px 10px 10px;
+    border-radius: 16px;
+    font-size: 13px;
+}
+
+.leaflet-control-layers label {
+    display: block;
+    padding: 3px 0;
+}
+
+.leaflet-control-layers input[type='checkbox'],
+.leaflet-control-layers input[type='radio'] {
+    accent-color: #0a84ff;
+    margin-right: 4px;
+}
+
+.leaflet-control-layers-separator {
+    border-top: 0.5px solid rgb(60 60 67 / 0.25);
+    margin: 6px -14px 6px -10px;
+}
+
+/* Popups: rounded white cards with a soft shadow, light in both themes since their content is styled for it. */
+.leaflet-popup-content-wrapper {
+    border-radius: 16px;
+    box-shadow:
+        0 0 0 0.5px rgb(0 0 0 / 0.06),
+        0 10px 30px rgb(0 0 0 / 0.18);
+}
+
+.leaflet-popup-tip {
+    box-shadow: none;
+}
+
+.leaflet-container a.leaflet-popup-close-button {
+    top: 6px;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    font:
+        400 18px/22px system-ui,
+        sans-serif;
+    color: #3c3c43;
+    background: rgb(120 120 128 / 0.12);
+}
+
+.leaflet-tooltip {
+    border: none;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.leaflet-control-scale-line {
+    border-color: rgb(60 60 67 / 0.6);
+    border-radius: 0 0 4px 4px;
+    background: rgb(255 255 255 / 0.7);
+    --glass: blur(12px);
+    backdrop-filter: var(--glass);
+}
+
+.leaflet-container .leaflet-control-attribution {
+    border-radius: 8px 0 0 0;
+    background: rgb(255 255 255 / 0.7);
+    --glass: blur(12px);
+    backdrop-filter: var(--glass);
+}
+
+.dark .leaflet-bar,
+.dark .leaflet-control-layers {
+    background: rgb(38 38 38 / 0.72);
+    color: #f2f2f7;
+    box-shadow:
+        0 0 0 0.5px rgb(255 255 255 / 0.12),
+        0 4px 16px rgb(0 0 0 / 0.4);
+}
+
+.dark .leaflet-bar a {
+    border-bottom-color: rgb(255 255 255 / 0.12);
+}
+
+.dark .leaflet-control-layers-toggle {
+    filter: invert(1);
+}
+
+.dark .leaflet-control-layers-separator {
+    border-top-color: rgb(255 255 255 / 0.15);
+}

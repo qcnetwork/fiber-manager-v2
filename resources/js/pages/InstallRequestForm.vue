@@ -210,7 +210,7 @@ function send() {
                     required
                     maxlength="500"
                     rows="2"
-                    class="w-full rounded-md border border-input bg-background px-3 py-2 text-base focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden md:text-sm"
+                    class="w-full rounded-xl border border-input bg-card px-3 py-2 text-base focus-visible:border-ring focus-visible:ring-4 focus-visible:ring-ring/20 focus-visible:outline-hidden md:text-sm"
                 />
                 <InputError :message="form.errors.address" />
             </div>
@@ -239,7 +239,7 @@ function send() {
                 </div>
             </div>
 
-            <fieldset class="grid gap-2 rounded-md border p-3">
+            <fieldset class="grid gap-2 rounded-md border bg-card p-3">
                 <div class="flex items-center justify-between gap-2">
                     <legend class="text-sm font-medium">Lokasi rumah</legend>
                     <Button type="button" variant="outline" size="sm" :disabled="locating" @click="useGps">
@@ -263,7 +263,7 @@ function send() {
                         >Pakai</Button
                     >
                 </div>
-                <div class="relative h-64 overflow-hidden rounded-md border sm:h-80">
+                <div class="relative h-64 overflow-hidden rounded-md border bg-card sm:h-80">
                     <NetworkMap
                         ref="mapRef"
                         :odcs="[]"
@@ -305,7 +305,7 @@ function send() {
                 <p v-if="compressing" class="flex items-center gap-1 text-xs text-muted-foreground">
                     <LoaderCircle class="size-3.5 animate-spin" /> Mengecilkan foto…
                 </p>
-                <img v-if="photoPreview" :src="photoPreview" alt="Pratinjau foto rumah" class="h-24 w-24 rounded-md border object-cover" />
+                <img v-if="photoPreview" :src="photoPreview" alt="Pratinjau foto rumah" class="h-24 w-24 rounded-md border bg-card object-cover" />
                 <InputError :message="form.errors.photo" />
             </div>
 
@@ -316,7 +316,7 @@ function send() {
                 <InputError :message="form.errors.note" />
             </div>
 
-            <details class="rounded-md border p-3" :open="optionalErrors">
+            <details class="rounded-md border bg-card p-3" :open="optionalErrors">
                 <summary class="cursor-pointer text-sm font-medium">Data tambahan (opsional)</summary>
                 <div class="mt-3 grid gap-3">
                     <div class="grid gap-1.5">

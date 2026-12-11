@@ -121,7 +121,7 @@ function saveStatus() {
 
             <div v-if="port.odcs.length" class="grid gap-2">
                 <Label>ODC tersambung</Label>
-                <ul class="divide-y rounded-md border text-sm">
+                <ul class="divide-y rounded-md border bg-card text-sm">
                     <li v-for="odc in port.odcs" :key="odc.id" class="flex items-center gap-2 px-3 py-1.5">
                         <button
                             type="button"
@@ -146,7 +146,7 @@ function saveStatus() {
                 <div v-if="loading" class="flex items-center gap-2 text-sm text-muted-foreground">
                     <LoaderCircle class="size-4 animate-spin" /> Memuat…
                 </div>
-                <ul v-else-if="choices.length" class="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
+                <ul v-else-if="choices.length" class="max-h-56 divide-y overflow-y-auto rounded-md border bg-card text-sm">
                     <li v-for="odc in choices" :key="odc.id">
                         <button
                             type="button"
