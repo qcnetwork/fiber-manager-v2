@@ -78,6 +78,11 @@ const tiles = computed(() => {
 });
 
 const shown = computed<OnuRow[]>(() => (searching.value ? (data.value?.results ?? []) : (data.value?.problems ?? [])));
+const webhookAt = computed(() =>
+    data.value?.webhook.last_at
+        ? new Date(data.value.webhook.last_at).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+        : null,
+);
 const syncedAt = computed(() =>
     data.value?.synced_at ? new Date(data.value.synced_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : null,
 );
@@ -123,6 +128,9 @@ const statusColor = (o: OnuRow) => (isBadRx(o, threshold.value) ? BAD_RX_COLOR :
         <div class="flex flex-wrap items-center justify-between gap-2">
             <p class="text-sm text-muted-foreground">
                 <template v-if="syncedAt">Status dari NMS, disinkron {{ syncedAt }} · otomatis tiap 2 menit</template>
+                <template v-if="data?.webhook.enabled">
+                    · webhook {{ webhookAt ? `terakhir ${webhookAt}` : 'aktif, belum menerima kiriman' }}</template
+                >
                 <template v-else-if="loading">Memuat…</template>
             </p>
             <Button variant="outline" size="icon" title="Muat ulang" :disabled="loading" @click="load">

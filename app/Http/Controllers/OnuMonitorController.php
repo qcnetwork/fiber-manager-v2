@@ -67,6 +67,11 @@ class OnuMonitorController extends Controller
         return response()->json([
             'configured' => $api->configured(),
             'synced_at' => $lastSync,
+            // Pushed changes (Tahap 3): on when the webhook secret is set; last_at shows deliveries arrive.
+            'webhook' => [
+                'enabled' => filled(config('services.provolt.webhook_secret')),
+                'last_at' => Setting::get(ProvoltWebhookController::LAST_WEBHOOK_KEY),
+            ],
             'stale' => $lastSync === null || Carbon::parse($lastSync)->lt(now()->subMinutes(self::STALE_MINUTES)),
             // Only an error newer than the last success still matters.
             'error' => $error && (! $lastSync || ($lastAttempt && $lastAttempt > $lastSync)) ? $error : null,
