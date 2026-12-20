@@ -3,7 +3,6 @@
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Admin\AreaController;
 use App\Http\Controllers\Admin\TicketingController;
-use App\Http\Controllers\TicketingCustomerController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\CableController;
@@ -15,20 +14,22 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DataTransferController;
 use App\Http\Controllers\DraftController;
+use App\Http\Controllers\InstallRequestController;
+use App\Http\Controllers\LiveTicketController;
 use App\Http\Controllers\MapController;
 use App\Http\Controllers\OdcController;
 use App\Http\Controllers\OdpController;
 use App\Http\Controllers\OdpPortController;
-use App\Http\Controllers\InstallRequestController;
-use App\Http\Controllers\LiveTicketController;
 use App\Http\Controllers\OltController;
 use App\Http\Controllers\OltPortController;
+use App\Http\Controllers\OnuMonitorController;
 use App\Http\Controllers\PhotoController;
 use App\Http\Controllers\PopController;
 use App\Http\Controllers\SpliceBoxController;
 use App\Http\Controllers\SpliceSheetController;
-use App\Http\Middleware\EnsureNotSales;
+use App\Http\Controllers\TicketingCustomerController;
 use App\Http\Middleware\EnsureAdministrator;
+use App\Http\Middleware\EnsureNotSales;
 use App\Http\Middleware\EnsureSuperAdmin;
 use App\Http\Middleware\HoldForApproval;
 use Illuminate\Support\Facades\Route;
@@ -57,6 +58,8 @@ Route::middleware(['auth', 'verified', EnsureNotSales::class])->group(function (
     Route::get('map/nearest', [MapController::class, 'nearest'])->name('map.nearest');
     Route::get('map/tickets', [LiveTicketController::class, 'index'])->middleware('throttle:30,1')->name('map.tickets');
     Route::inertia('monitoring', 'Monitoring')->name('monitoring');
+    Route::get('monitoring/onus', [OnuMonitorController::class, 'index'])->middleware('throttle:30,1')->name('monitoring.onus');
+    Route::post('monitoring/onus/{onu}/refresh', [OnuMonitorController::class, 'refresh'])->middleware('throttle:10,1')->name('monitoring.onus.refresh');
 
     Route::get('pops/{pop}', [PopController::class, 'show'])->name('pops.show');
     Route::patch('pops/{pop}', [PopController::class, 'update'])->name('pops.update');
@@ -123,6 +126,7 @@ Route::middleware(['auth', 'verified', EnsureNotSales::class])->group(function (
         Route::get('ticketing', [TicketingController::class, 'index'])->name('ticketing.index');
         Route::post('ticketing/sync', [TicketingController::class, 'sync'])->middleware('throttle:2,1')->name('ticketing.sync');
         Route::post('ticketing/link', [TicketingController::class, 'link'])->name('ticketing.link');
+        Route::put('nms-olts/{nmsOlt}', [OnuMonitorController::class, 'mapOlt'])->name('nms-olts.update');
         // Documentation of the /api/v1 integration API, for the Ticketing team.
         Route::get('api-docs', [TicketingController::class, 'apiDocs'])->name('api-docs');
 

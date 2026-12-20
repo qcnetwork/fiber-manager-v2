@@ -18,3 +18,6 @@ Schedule::command('backup:database', ['--if-stale'])->hourly()->withoutOverlappi
 
 // Customers changed in the Ticketing app (master of name/phone/address). Skipped until TICKETING_API_TOKEN is set.
 Schedule::command('ticketing:sinkron', ['--if-configured'])->everyTenMinutes()->withoutOverlapping(30);
+
+// ONU status from the Provolt NMS. Skipped until PROVOLT_API_KEY is set.
+Schedule::command('nms:sinkron', ['--if-configured'])->everyTwoMinutes()->withoutOverlapping(10);
