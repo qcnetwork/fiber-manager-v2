@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\TicketingCustomer;
+use App\Models\TicketingDevice;
 use App\Models\TicketingSyncRun;
 use App\Services\CoverageService;
 use App\Services\GeoService;
 use App\Services\TicketingSync;
+use App\Support\OntSerial;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,11 +22,12 @@ use Inertia\Response;
 
 /**
  * Admin page of the Ticketing integration: sync status, and FiberMap customers that are not linked yet
- * or whose location / ODP port differs from Ticketing (FiberMap stays the reference for both).
+ * or whose location / ODP port differs from Ticketing (FiberMap stays the reference for both), and ONT SNs that
+ * the sync could not fill from Ticketing's devices.
  */
 class TicketingController extends Controller
 {
-    public const TABS = ['belum-tertaut', 'beda-lokasi', 'beda-odp', 'belum-dipasang'];
+    public const TABS = ['belum-tertaut', 'beda-lokasi', 'beda-odp', 'beda-sn', 'belum-dipasang'];
 
     /** Locations further apart than this are listed as different. */
     public const LOCATION_TOLERANCE_M = 20;
@@ -53,6 +56,7 @@ class TicketingController extends Controller
                 'linked' => $linked,
                 'unlinked' => $total - $linked,
                 'not_installed' => TicketingCustomer::unlinked()->count(),
+                'devices' => TicketingDevice::installed()->count(),
             ],
             'tab' => $tab,
             'filters' => ['q' => $q],
@@ -61,6 +65,7 @@ class TicketingController extends Controller
                 'belum-tertaut' => $this->unlinked($q),
                 'beda-lokasi' => $this->paginate($this->locationDiffs($q), $request),
                 'beda-odp' => $this->paginate($this->networkDiffs($q), $request),
+                'beda-sn' => $this->paginate($this->serialDiffs($q), $request),
                 'belum-dipasang' => TicketingCustomer::unlinked()->search($q)->orderBy('name')
                     ->paginate(self::PER_PAGE)->withQueryString()
                     ->through(fn (TicketingCustomer $t) => $t->only('ticketing_id', 'name', 'phone', 'address', 'lat', 'lng')),
@@ -89,7 +94,7 @@ class TicketingController extends Controller
 
         return $run->error
             ? back()->with('noticeError', $run->error)
-            : back()->with('notice', "Sinkron selesai: {$run->fetched} diambil, {$run->created} baru, {$run->changed} berubah, {$run->customers_updated} pelanggan FiberMap diperbarui.");
+            : back()->with('notice', "Sinkron selesai: {$run->fetched} diambil, {$run->created} baru, {$run->changed} berubah, {$run->customers_updated} pelanggan FiberMap diperbarui, {$run->serials_filled} SN ONT diisi ({$run->devices_fetched} perangkat diambil).");
     }
 
     /** Links a FiberMap customer to a Ticketing customer: its code becomes the Ticketing id and the master fields follow. */
@@ -117,6 +122,11 @@ class TicketingController extends Controller
         if (($customer->lat === null || $customer->lng === null) && $ticketing->lat !== null && $ticketing->lng !== null) {
             $customer->lat = $ticketing->lat;
             $customer->lng = $ticketing->lng;
+        }
+        // The ONT SN follows the same rule as the sync: only an empty one (or a swapped modem) is filled.
+        $serial = $sync->serialFor($customer);
+        if ($serial !== null) {
+            $customer->ont_sn = mb_substr($serial, 0, 50);
         }
         $customer->save();
 
@@ -200,6 +210,46 @@ class TicketingController extends Controller
             ->values();
     }
 
+    /**
+     * Linked customers whose ONT SN the sync leaves alone although Ticketing has a device for them: the SN in
+     * FiberMap is not one Ticketing knows at that customer, or Ticketing has several devices installed there.
+     */
+    private function serialDiffs(?string $q): Collection
+    {
+        $installed = TicketingDevice::installed()->whereNotNull('ticketing_customer_id')
+            ->orderByDesc('installed_at')->get()->groupBy('ticketing_customer_id');
+
+        return $this->linkedCustomers()
+            ->whereIn('customer_code', $installed->keys()->all())
+            ->when($q, fn (Builder $w) => $this->searchCustomers($w, $q))
+            ->with('port.odp:id,code')
+            ->orderBy('name')
+            ->get()
+            ->map(function (Customer $c) use ($installed) {
+                $devices = $installed->get((string) $c->customer_code, collect());
+                $current = OntSerial::key($c->ont_sn);
+                $known = $current !== null && $devices->contains('sn_key', $current);
+
+                if ($devices->count() === 1 && ($known || $current === null)) {
+                    return null;
+                }
+
+                return [
+                    ...$c->only('id', 'name', 'customer_code', 'ont_sn'),
+                    'odp' => $c->port?->odp?->code,
+                    'port' => $c->port?->number,
+                    'reason' => $devices->count() > 1 ? 'banyak' : 'beda',
+                    'devices' => $devices->map(fn (TicketingDevice $d) => [
+                        'serial_number' => $d->serial_number,
+                        'item_name' => $d->item_name,
+                        'installed_at' => $d->installed_at?->toDateString(),
+                    ])->values(),
+                ];
+            })
+            ->filter()
+            ->values();
+    }
+
     private function searchCustomers(Builder $query, string $q): void
     {
         $like = '%'.addcslashes($q, '\\%_').'%';
@@ -222,7 +272,7 @@ class TicketingController extends Controller
     private function runData(?TicketingSyncRun $run): ?array
     {
         return $run ? [
-            ...$run->only('mode', 'fetched', 'created', 'changed', 'customers_updated', 'error'),
+            ...$run->only('mode', 'fetched', 'created', 'changed', 'customers_updated', 'devices_fetched', 'serials_filled', 'error'),
             'started_at' => $run->started_at->toIso8601String(),
             'finished_at' => $run->finished_at?->toIso8601String(),
             'by' => $run->user?->name,
