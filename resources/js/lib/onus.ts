@@ -45,6 +45,8 @@ export interface NmsOltRow {
 export interface OnuStatus {
     configured: boolean;
     synced_at: string | null;
+    /** Provolt's webhook: enabled when its secret is set, last_at = the last delivery received. */
+    webhook: { enabled: boolean; last_at: string | null };
     stale: boolean;
     error: string | null;
     thresholds: { bad_rx: number; pon_outage: number; odp_outage: number; recent_hours: number };

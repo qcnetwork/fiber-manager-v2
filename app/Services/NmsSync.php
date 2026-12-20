@@ -78,6 +78,8 @@ class NmsSync
             }
 
             Setting::put(self::LAST_SYNC_KEY, $started->toIso8601String());
+            // Webhook delivery ids only matter while Provolt may still retry them.
+            DB::table('nms_webhook_deliveries')->where('received_at', '<', now()->subWeek())->delete();
             Setting::put(self::LAST_ERROR_KEY, null);
         } catch (ProvoltApiException $e) {
             $result['error'] = $e->getMessage();
@@ -94,17 +96,22 @@ class NmsSync
     }
 
     /**
-     * Applies one ONU read from Provolt (a refresh) to its row; records an event when its stable status changed.
+     * Applies one ONU reading from Provolt (a refresh, or a webhook event) to its row; records an event when its stable
+     * status changed. Signal values are only touched when the reading carries them.
      */
-    public function applyReading(Onu $onu, array $reading, string $source): void
+    public function applyReading(Onu $onu, array $reading, string $source, ?Carbon $at = null): void
     {
         $code = $this->int($reading['status_code'] ?? null) ?? 0;
-        $now = now();
+        $now = $at ?? now();
 
         $onu->status_code = $code;
         $onu->status = Onu::statusLabel($code);
-        $onu->rx_power = $this->power($reading['rx_power'] ?? null);
-        $onu->tx_power = $this->power($reading['tx_power'] ?? null);
+        if (array_key_exists('rx_power', $reading)) {
+            $onu->rx_power = $this->power($reading['rx_power']);
+        }
+        if (array_key_exists('tx_power', $reading)) {
+            $onu->tx_power = $this->power($reading['tx_power']);
+        }
         if (is_string($reading['pppoe_username'] ?? null) && $reading['pppoe_username'] !== '') {
             $onu->pppoe_username = mb_substr($reading['pppoe_username'], 0, 100);
         }
@@ -121,6 +128,43 @@ class NmsSync
         }
 
         $onu->save();
+    }
+
+    /**
+     * Applies the status changes of a webhook delivery (`onu.status_changed`). An ONU the copy does not have yet is
+     * left to the next sync; a change older than what the copy already knows (a late retry) is skipped.
+     * Returns how many ONUs were updated.
+     *
+     * @param  list<array<string, mixed>>  $events
+     */
+    public function applyEvents(array $events): int
+    {
+        $applied = 0;
+        foreach ($events as $event) {
+            $olt = $this->int($event['olt_id'] ?? null);
+            $number = $this->int($event['onu_id'] ?? null);
+            $pon = is_string($event['pon_port'] ?? null) ? preg_replace('/^gpon-olt_/', '', trim($event['pon_port'])) : '';
+            $code = $this->int(is_array($event['to'] ?? null) ? ($event['to']['status_code'] ?? null) : null);
+            if ($olt === null || $number === null || $pon === '' || $code === null) {
+                continue;
+            }
+
+            $onu = Onu::where('nms_olt_id', $olt)->where('pon_port', $pon)->where('onu_number', $number)->first();
+            $at = $this->time($event['detected_at'] ?? null) ?? now();
+            if (! $onu || ($onu->status_changed_at && $at->lt($onu->status_changed_at))) {
+                continue;
+            }
+
+            // Provolt's rx_power comes from its cache and is stale once the ONU is down: only kept for Online.
+            $reading = ['status_code' => $code, 'rx_power' => $code === Onu::ONLINE ? ($event['rx_power'] ?? null) : null];
+            if (is_string($event['pppoe_username'] ?? null)) {
+                $reading['pppoe_username'] = $event['pppoe_username'];
+            }
+            $this->applyReading($onu, $reading, 'webhook', $at);
+            $applied++;
+        }
+
+        return $applied;
     }
 
     /**
