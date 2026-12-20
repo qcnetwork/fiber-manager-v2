@@ -5,6 +5,7 @@ export type MapView = 'infra' | 'monitoring';
 export interface MonitoringLayerPrefs {
     tickets: boolean;
     onus: boolean;
+    onus_old: boolean;
     cables: boolean;
     pops: boolean;
     odcs: boolean;
@@ -46,7 +47,14 @@ export const monitoringLayerToggles: { key: MonitoringLayerToggle; label: string
     {
         key: 'onus',
         label: 'ONU bermasalah',
-        description: 'Pelanggan yang ONU-nya LOS, mati listrik, offline atau redamannya buruk (dari NMS), di semua tingkat zoom.',
+        description:
+            'Pelanggan yang ONU-nya LOS, redamannya buruk, atau baru turun dalam 24 jam (dari NMS). Saat peta jauh hanya LOS dan yang baru turun.',
+    },
+    {
+        key: 'onus_old',
+        label: 'ONU mati lama',
+        description:
+            'Dying Gasp / Offline yang sudah lebih dari 24 jam, kebanyakan pelanggan yang sudah berhenti. Kecil dan pudar, tampil saat peta diperbesar.',
     },
     { key: 'cables', label: 'Kabel', description: 'Jalur kabel, tipis dan abu-abu sebagai latar.' },
     { key: 'pops', label: 'POP', description: 'Lokasi POP / OLT, dipudarkan.' },

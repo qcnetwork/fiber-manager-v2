@@ -3,21 +3,10 @@ import NativeSelect from '@/components/NativeSelect.vue';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getJson } from '@/lib/http';
-import {
-    BAD_RX_COLOR,
-    formatDbm,
-    isBadRx,
-    matchLabels,
-    ONU_DOWN,
-    ONU_ONLINE,
-    onuStatusColor,
-    type NmsOltRow,
-    type OnuRow,
-    type OnuStatus,
-} from '@/lib/onus';
+import { BAD_RX_COLOR, formatDbm, isBadRx, matchLabels, ONU_ONLINE, onuStatusColor, type NmsOltRow, type OnuRow, type OnuStatus } from '@/lib/onus';
 import { ticketAge } from '@/lib/tickets';
 import { Link, router } from '@inertiajs/vue3';
-import { ChevronDown, LoaderCircle, MapPin, RefreshCw, Search, TriangleAlert } from '@lucide/vue';
+import { ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, MapPin, RefreshCw, Search, TriangleAlert } from '@lucide/vue';
 import { useDocumentVisibility, useIntervalFn, watchDebounced } from '@vueuse/core';
 import { computed, onMounted, ref, watch } from 'vue';
 
@@ -34,11 +23,22 @@ const now = ref(Date.now());
 const query = ref('');
 const visibility = useDocumentVisibility();
 
+// ---- Summary tiles, each a filter of the problem list. Filtering and paging happen on the server (100 rows a page),
+// so the page stays light however many ONUs are down. New problems first: many stay down for months.
+type Filter = 'baru' | 'semua' | 'los' | 'dying' | 'offline' | 'auth' | 'rx';
+const filter = ref<Filter>('baru');
+const page = ref(1);
+const searching = computed(() => query.value.trim().length >= 3);
+
 async function load() {
     if (loading.value) return;
     loading.value = true;
     try {
-        data.value = await getJson<OnuStatus>(route('monitoring.onus'), { q: query.value.trim().length >= 3 ? query.value.trim() : null });
+        data.value = await getJson<OnuStatus>(route('monitoring.onus'), {
+            q: searching.value ? query.value.trim() : null,
+            filter: filter.value,
+            page: page.value,
+        });
         failed.value = null;
     } catch (e) {
         failed.value = e instanceof Error ? e.message : 'Gagal memuat status ONU.';
@@ -54,19 +54,15 @@ useIntervalFn(() => {
 }, POLL_MS);
 watch(visibility, (v) => v === 'visible' && load());
 watchDebounced(query, load, { debounce: 400 });
+watch(filter, () => {
+    page.value = 1;
+    load();
+});
+watch(page, load);
 onMounted(load);
 
-// ---- Summary tiles, each a filter of the problem list
-type Filter = 'baru' | 'semua' | 'los' | 'dying' | 'offline' | 'auth' | 'rx';
-// New problems first: many ONUs stay down for months (customers who left).
-const filter = ref<Filter>('baru');
 const recentHours = computed(() => data.value?.thresholds.recent_hours ?? 24);
-const isRecent = (o: OnuRow) =>
-    ONU_DOWN.includes(o.status_code) &&
-    o.status_changed_at !== null &&
-    now.value - new Date(o.status_changed_at).getTime() <= recentHours.value * 3_600_000;
 const threshold = computed(() => data.value?.thresholds.bad_rx ?? -27);
-const FILTER_CODES: Record<Exclude<Filter, 'baru' | 'semua' | 'rx'>, number> = { los: 2, dying: 5, offline: 7, auth: 6 };
 
 const tiles = computed(() => {
     const s = data.value?.summary;
@@ -81,16 +77,7 @@ const tiles = computed(() => {
     ];
 });
 
-const searching = computed(() => query.value.trim().length >= 3);
-const shown = computed<OnuRow[]>(() => {
-    if (searching.value) return data.value?.results ?? [];
-    const rows = data.value?.problems ?? [];
-    if (filter.value === 'baru') return rows.filter(isRecent);
-    if (filter.value === 'semua') return rows;
-    if (filter.value === 'rx') return rows.filter((o) => isBadRx(o, threshold.value));
-    return rows.filter((o) => o.status_code === FILTER_CODES[filter.value as keyof typeof FILTER_CODES]);
-});
-
+const shown = computed<OnuRow[]>(() => (searching.value ? (data.value?.results ?? []) : (data.value?.problems ?? [])));
 const syncedAt = computed(() =>
     data.value?.synced_at ? new Date(data.value.synced_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : null,
 );
@@ -323,6 +310,21 @@ const statusColor = (o: OnuRow) => (isBadRx(o, threshold.value) ? BAD_RX_COLOR :
                               : 'Belum ada data ONU dari NMS.'
                     }}
                 </p>
+            </div>
+            <div v-if="!searching && data.page.last > 1" class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span class="text-muted-foreground">Halaman {{ data.page.current }} dari {{ data.page.last }} · {{ data.page.total }} ONU</span>
+                <div class="flex gap-2">
+                    <Button variant="outline" size="sm" :disabled="data.page.current <= 1 || loading" @click="page = data.page.current - 1"
+                        ><ChevronLeft class="size-4" /> Sebelumnya</Button
+                    >
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        :disabled="data.page.current >= data.page.last || loading"
+                        @click="page = data.page.current + 1"
+                        >Berikutnya <ChevronRight class="size-4"
+                    /></Button>
+                </div>
             </div>
             <p v-if="!searching" class="text-xs text-muted-foreground">
                 {{ data.summary.matched }} dari {{ data.summary.total }} ONU sudah tertaut ke pelanggan FiberMap (lewat SN di FiberMap, SN di

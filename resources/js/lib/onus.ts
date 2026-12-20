@@ -62,7 +62,9 @@ export interface OnuStatus {
     };
     pon_outages: PonOutage[];
     odp_outages: OdpOutage[];
+    /** One page of the chosen filter. */
     problems: OnuRow[];
+    page: { current: number; last: number; total: number };
     results: OnuRow[] | null;
     olts: { nms: NmsOltRow[]; fibermap: { id: number; code: string; area: string | null }[] } | null;
 }
@@ -87,6 +89,12 @@ export interface OnuMapData {
     synced_at: string | null;
     bad_rx: number;
     problems: OnuMapItem[];
+    /** More problems than the layer draws. */
+    truncated: boolean;
+    /** "ONU mati lama": only when asked for (old=1). */
+    old: OnuMapItem[] | null;
+    old_count: number;
+    old_truncated: boolean;
     odp_outages: OdpOutage[];
 }
 

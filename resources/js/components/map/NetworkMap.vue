@@ -73,8 +73,10 @@ const props = defineProps<{
     incidents?: LiveIncident[];
     /** ODPs with several open gangguan tickets, ringed in red. */
     odpAlerts?: OdpAlert[];
-    /** Customers whose ONU is down or weak (NMS); only the network map passes them (adds the "ONU bermasalah" layer). */
+    /** Customers whose ONU is LOS, weak or went down recently (NMS); only the network map passes them (adds the "ONU bermasalah" layer). */
     onuProblems?: OnuMapItem[];
+    /** Customers whose ONU has been Dying Gasp / Offline for longer; with onuProblems adds the "ONU mati lama" layer. */
+    onuOld?: OnuMapItem[];
     /** ODPs where several customers went LOS recently, ringed with a dashed line. */
     onuOutages?: OdpOutage[];
     /** Received power below this (dBm) is a bad signal. */
@@ -95,6 +97,7 @@ const DEFAULT_ON: Record<MapLayerToggle, boolean> = {
 const MONITORING_ON: Record<MonitoringLayerToggle, boolean> = {
     tickets: true,
     onus: true,
+    onus_old: false,
     cables: true,
     pops: true,
     odcs: false,
@@ -115,6 +118,7 @@ const emit = defineEmits<{
     draftInsert: [index: number, lat: number, lng: number, link: DraftLink | null];
     draftRemove: [index: number];
     customersToggle: [visible: boolean];
+    onuOldToggle: [visible: boolean];
 }>();
 
 const el = ref<HTMLDivElement>();
@@ -182,6 +186,7 @@ const ticketMarkers = new Map<string, L.Marker>();
 const onuMarkerGroup = L.layerGroup();
 const onuOutageGroup = L.layerGroup();
 const onuLayer = L.layerGroup([onuOutageGroup, onuMarkerGroup]);
+const onuOldLayer = L.layerGroup();
 let myLocation: L.CircleMarker | null = null;
 
 const isSelected = (kind: MapItemKind, id: number) => props.selected?.kind === kind && props.selected.id === id;
@@ -301,6 +306,8 @@ function applyZoomLevel() {
     if (far !== zoomedFar) {
         zoomedFar = far;
         renderCables();
+        renderOnus();
+        renderOnuOld();
     }
 }
 
@@ -330,8 +337,8 @@ function renderCables() {
 
         if (selected) line.bringToFront();
     }
-    // Customer dots share the canvas; keep them above the lines so they stay clickable where a cable passes.
-    customerLayer.eachLayer((layer) => (layer as L.Path).bringToFront());
+    // Customer and ONU dots share the canvas; keep them above the lines so they stay clickable where a cable passes.
+    for (const group of [customerLayer, onuOldLayer, onuMarkerGroup]) group.eachLayer((layer) => (layer as L.Path).bringToFront());
 }
 
 /** Pixels from the click within which another cable counts as passing through the same spot. */
@@ -552,33 +559,73 @@ const NO_ONU_COLOR = '#94a3b8';
 const onuColor = (code: number, rx: number | null) =>
     code === ONU_ONLINE && rx !== null && rx < (props.badRx ?? -27) ? BAD_RX_COLOR : onuStatusColor(code);
 
-/** Customers whose ONU is down or weak, at every zoom; the ones that went down recently pulse. */
+/** Drawing order and size of an ONU problem: weak signal at the bottom and smallest, LOS above, recent on top. */
+function onuRank(o: OnuMapItem): { rank: number; radius: number } {
+    if (o.recent) return { rank: 3, radius: 8 };
+    if (o.status_code === 2) return { rank: 2, radius: 6 };
+    if (o.status_code === ONU_ONLINE) return { rank: 0, radius: 4.5 };
+    return { rank: 1, radius: 5 };
+}
+
+function onuTooltip(o: OnuMapItem, color: string): string {
+    const weak = o.status_code === ONU_ONLINE;
+    const since = o.status_changed_at && !weak ? ` · ${ticketAge(o.status_changed_at)}` : '';
+    return (
+        `<b>${escapeHtml(o.name)}</b>${o.customer_code ? ' · ' + escapeHtml(o.customer_code) : ''}<br>` +
+        `<span style="color:${color};font-weight:600">${weak ? 'Redaman buruk' : escapeHtml(o.status)}</span>` +
+        ` · ${formatDbm(o.rx_power)}${since}`
+    );
+}
+
+/**
+ * Customers whose ONU is LOS, weak or went down recently. Drawn on the cables' canvas (light even with thousands);
+ * only the recent ones are SVG, so they can pulse. Zoomed far out only LOS and recent ones are shown, so the city
+ * view stays readable.
+ */
 function renderOnus() {
     onuMarkerGroup.clearLayers();
-    for (const o of props.onuProblems ?? []) {
+    const items = (props.onuProblems ?? [])
+        .filter((o) => !zoomedFar || o.recent || o.status_code === 2)
+        .map((o) => ({ o, ...onuRank(o) }))
+        .sort((a, b) => a.rank - b.rank);
+    for (const { o, radius } of items) {
         const color = onuColor(o.status_code, o.rx_power);
-        const weak = o.status_code === ONU_ONLINE;
-        const since = o.status_changed_at && !weak ? ` · ${ticketAge(o.status_changed_at)}` : '';
         L.circleMarker([o.lat, o.lng], {
-            radius: o.recent ? 8 : 6,
+            radius,
             color: '#fff',
-            weight: 2,
+            weight: o.recent ? 2 : 1.5,
             fillColor: color,
-            fillOpacity: 1,
+            fillOpacity: o.status_code === ONU_ONLINE ? 0.85 : 1,
             className: o.recent ? 'onu-recent' : undefined,
+            renderer: o.recent ? undefined : cableRenderer,
             bubblingMouseEvents: false,
         })
-            .bindTooltip(
-                `<b>${escapeHtml(o.name)}</b>${o.customer_code ? ' · ' + escapeHtml(o.customer_code) : ''}<br>` +
-                    `<span style="color:${color};font-weight:600">${weak ? 'Redaman buruk' : escapeHtml(o.status)}</span>` +
-                    ` · ${formatDbm(o.rx_power)}${since}`,
-                { direction: 'top' },
-            )
+            .bindTooltip(onuTooltip(o, color), { direction: 'top' })
             .on('click', (e) => onAssetClick(e, 'customer', o.customer_id))
             .addTo(onuMarkerGroup);
     }
 }
 
+/** "ONU mati lama": Dying Gasp / Offline for longer (mostly customers who left), small and faint, hidden far out. */
+function renderOnuOld() {
+    onuOldLayer.clearLayers();
+    if (zoomedFar) return;
+    for (const o of props.onuOld ?? []) {
+        const color = onuColor(o.status_code, o.rx_power);
+        L.circleMarker([o.lat, o.lng], {
+            radius: 3.5,
+            color: '#fff',
+            weight: 1,
+            fillColor: color,
+            fillOpacity: 0.55,
+            renderer: cableRenderer,
+            bubblingMouseEvents: false,
+        })
+            .bindTooltip(onuTooltip(o, color), { direction: 'top' })
+            .on('click', (e) => onAssetClick(e, 'customer', o.customer_id))
+            .addTo(onuOldLayer);
+    }
+}
 /** Dashed red ring around ODPs in view where several customers went LOS recently. */
 function renderOnuOutages() {
     onuOutageGroup.clearLayers();
@@ -782,6 +829,7 @@ function viewLayers(view: MapView): ViewLayer[] {
             ? [
                   !!props.tickets && { label: 'Tiket berjalan', key: 'tickets', layer: ticketLayer },
                   !!props.onuProblems && { label: 'ONU bermasalah', key: 'onus', layer: onuLayer },
+                  !!props.onuProblems && { label: 'ONU mati lama', key: 'onus_old', layer: onuOldLayer },
                   { label: 'Kabel', key: 'cables', layer: cableLayer },
                   !!props.pops && { label: 'POP', key: 'pops', layer: popLayer },
                   { label: 'ODC', key: 'odcs', layer: odcLayer },
@@ -807,7 +855,7 @@ function applyView() {
     const offered = viewLayers(view);
     switchingView = true;
     layerControl?.remove();
-    for (const layer of [cableLayer, odcLayer, odpLayer, linkLayer, popLayer, jointLayer, customerLayer, ticketLayer, onuLayer]) {
+    for (const layer of [cableLayer, odcLayer, odpLayer, linkLayer, popLayer, jointLayer, customerLayer, ticketLayer, onuLayer, onuOldLayer]) {
         const item = offered.find((o) => o.layer === layer);
         const on = !!item && !!ticks[view][item.key];
         if (on && !map.hasLayer(layer)) layer.addTo(map);
@@ -820,6 +868,7 @@ function applyView() {
 
     el.value?.classList.toggle('map-monitoring', view === 'monitoring');
     emit('customersToggle', map.hasLayer(customerLayer));
+    emit('onuOldToggle', map.hasLayer(onuOldLayer));
     renderCables();
     renderCustomers();
     renderCustomerFocus();
@@ -832,6 +881,7 @@ function onOverlayChange(layer: L.Layer, on: boolean) {
     const item = viewLayers(currentView()).find((o) => o.layer === layer);
     if (item) ticks[currentView()][item.key] = on;
     if (layer === customerLayer) emit('customersToggle', on);
+    if (layer === onuOldLayer) emit('onuOldToggle', on);
 }
 
 function emitBounds() {
@@ -892,6 +942,7 @@ watch(() => props.customerFocus, renderCustomerFocus);
 watch([() => props.tickets, () => props.incidents], renderTickets);
 watch([() => props.odpAlerts, () => props.odps], renderOdpAlerts);
 watch([() => props.onuProblems, () => props.badRx], renderOnus);
+watch([() => props.onuOld, () => props.badRx], renderOnuOld);
 watch([() => props.onuOutages, () => props.odps], renderOnuOutages);
 watch(() => props.view, applyView);
 

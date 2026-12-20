@@ -27,6 +27,7 @@ final class MapLayers
         'monitoring' => [
             'tickets' => true,
             'onus' => true,
+            'onus_old' => false,
             'cables' => true,
             'pops' => true,
             'odcs' => false,
