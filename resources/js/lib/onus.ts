@@ -67,6 +67,47 @@ export interface OnuStatus {
     olts: { nms: NmsOltRow[]; fibermap: { id: number; code: string; area: string | null }[] } | null;
 }
 
+/** A customer on the "ONU bermasalah" map layer (GET /map/onus). */
+export interface OnuMapItem {
+    customer_id: number;
+    name: string;
+    customer_code: string | null;
+    lat: number;
+    lng: number;
+    status_code: number;
+    status: string;
+    rx_power: number | null;
+    status_changed_at: string | null;
+    /** Went down within the recent window (24 h): pulses on the map. */
+    recent: boolean;
+}
+
+export interface OnuMapData {
+    configured: boolean;
+    synced_at: string | null;
+    bad_rx: number;
+    problems: OnuMapItem[];
+    odp_outages: OdpOutage[];
+}
+
+/** The customer's ONU in the customer panel. */
+export interface OnuPanel {
+    id: number;
+    olt: string | null;
+    pon_port: string;
+    onu_number: number;
+    serial_number: string | null;
+    name: string | null;
+    status: string;
+    status_code: number;
+    rx_power: number | null;
+    tx_power: number | null;
+    status_changed_at: string | null;
+    matched_by: 'sn' | 'perangkat' | 'nama' | null;
+    updated_at: string | null;
+    events: { from: string | null; to: string; to_code: number; at: string }[];
+}
+
 export const ONU_ONLINE = 4;
 
 /** Down: LOS, Dying Gasp, Auth Failed, Offline. */

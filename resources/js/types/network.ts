@@ -1,3 +1,4 @@
+import type { OnuPanel } from '@/lib/onus';
 export type AssetStatus = 'aktif' | 'rencana' | 'rusak';
 export type PortStatus = 'kosong' | 'terpakai' | 'booking' | 'rusak';
 
@@ -203,6 +204,10 @@ export interface Customer {
     } | null;
     /** Linked to the Ticketing app (customer detail only): name/phone/address are read-only here. */
     ticketing?: { synced_at: string | null; network: TicketingNetwork | null } | null;
+    /** The ONU as the NMS reports it (customer detail only; null when not matched). */
+    onu?: OnuPanel | null;
+    /** Received power below this (dBm) is a bad signal (customer detail only). */
+    bad_rx?: number;
 }
 
 /** Network data as the Ticketing app has it; FiberMap's own data is the reference. */
@@ -301,6 +306,8 @@ export interface CustomerMarker {
     lat: number;
     lng: number;
     odp_latlng: [number, number] | null;
+    /** ONU status from the NMS (Monitoring mode colors the marker by it). */
+    onu?: { status_code: number; rx_power: number | null } | null;
 }
 
 export interface OdpPort {

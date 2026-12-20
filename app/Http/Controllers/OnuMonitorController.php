@@ -83,6 +83,48 @@ class OnuMonitorController extends Controller
         ]);
     }
 
+    /**
+     * The "ONU bermasalah" map layer (Monitoring mode): customers with a location whose ONU is down or has a weak
+     * signal, at every zoom level, and the ODPs where several went LOS recently. Polled every minute.
+     */
+    public function map(Request $request, ProvoltApi $api): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate(['area_id' => ['nullable', 'integer']]);
+        $badRx = (float) config('services.provolt.bad_rx');
+        $recent = now()->subHours((int) config('services.provolt.recent_hours'));
+        $visible = fn () => Onu::query()->visibleTo($user)
+            ->when($data['area_id'] ?? null, fn (Builder $q, $area) => $q->where('onus.area_id', $area));
+
+        $rows = $visible()
+            ->join('customers', 'customers.id', '=', 'onus.customer_id')
+            ->whereNotNull('customers.lat')
+            ->where(fn (Builder $w) => $w->whereIn('onus.status_code', Onu::DOWN)
+                ->orWhere(fn (Builder $o) => $o->where('onus.status_code', Onu::ONLINE)->where('onus.rx_power', '<', $badRx)))
+            ->limit(self::MAX_PROBLEMS)
+            ->get(['onus.customer_id', 'customers.name', 'customers.customer_code', 'customers.lat', 'customers.lng', 'onus.status_code',
+                'onus.rx_power', 'onus.status_changed_at']);
+
+        return response()->json([
+            'configured' => $api->configured(),
+            'synced_at' => Setting::get(NmsSync::LAST_SYNC_KEY),
+            'bad_rx' => $badRx,
+            'problems' => $rows->map(fn ($r) => [
+                'customer_id' => (int) $r->customer_id,
+                'name' => $r->name,
+                'customer_code' => $r->customer_code,
+                'lat' => (float) $r->lat,
+                'lng' => (float) $r->lng,
+                'status_code' => (int) $r->status_code,
+                'status' => Onu::statusLabel((int) $r->status_code),
+                'rx_power' => $r->rx_power === null ? null : (float) $r->rx_power,
+                'status_changed_at' => $r->status_changed_at ? Carbon::parse($r->status_changed_at)->toIso8601String() : null,
+                'recent' => in_array((int) $r->status_code, Onu::DOWN, true) && $r->status_changed_at && Carbon::parse($r->status_changed_at)->gte($recent),
+            ])->values(),
+            'odp_outages' => $this->odpOutages($visible, $recent),
+        ]);
+    }
+
     /** Reads one ONU straight from its OLT through the NMS ("Cek sekarang"). */
     public function refresh(Request $request, Onu $onu, ProvoltApi $api, NmsSync $sync): RedirectResponse
     {

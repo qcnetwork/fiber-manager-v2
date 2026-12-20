@@ -97,6 +97,34 @@ class Onu extends Model
         }
     }
 
+    /** The ONU in the customer panel: status, signal, where it hangs on the OLT, and its last status changes. */
+    public function panelData(): array
+    {
+        $this->loadMissing(['nmsOlt.olt:id,code,provolt_olt_id', 'events' => fn ($q) => $q->limit(10)]);
+
+        return [
+            'id' => $this->id,
+            'olt' => $this->nmsOlt?->olt?->code ?? $this->nmsOlt?->name,
+            'pon_port' => $this->pon_port,
+            'onu_number' => $this->onu_number,
+            'serial_number' => $this->serial_number,
+            'name' => $this->name,
+            'status' => $this->status,
+            'status_code' => $this->status_code,
+            'rx_power' => $this->rx_power,
+            'tx_power' => $this->tx_power,
+            'status_changed_at' => $this->status_changed_at?->toIso8601String(),
+            'matched_by' => $this->matched_by,
+            'updated_at' => $this->updated_at?->toIso8601String(),
+            'events' => $this->events->map(fn (OnuEvent $e) => [
+                'from' => $e->from_code === null ? null : self::statusLabel($e->from_code),
+                'to' => self::statusLabel($e->to_code),
+                'to_code' => $e->to_code,
+                'at' => $e->detected_at->toIso8601String(),
+            ])->all(),
+        ];
+    }
+
     /** The PON port as Provolt writes it in URLs: "1/2/13" becomes "1-2-13". */
     public function ponPath(): string
     {

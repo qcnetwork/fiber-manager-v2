@@ -4,6 +4,7 @@ export type MapView = 'infra' | 'monitoring';
 /** Monitoring mode ticks: the network is a faded backdrop there, without joints and guide lines. */
 export interface MonitoringLayerPrefs {
     tickets: boolean;
+    onus: boolean;
     cables: boolean;
     pops: boolean;
     odcs: boolean;
@@ -42,6 +43,11 @@ export const mapLayerToggles: { key: MapLayerToggle; label: string; description:
 
 export const monitoringLayerToggles: { key: MonitoringLayerToggle; label: string; description: string }[] = [
     { key: 'tickets', label: 'Tiket berjalan', description: 'Tiket gangguan, PSB dan gamas yang masih berjalan di Ticketing.' },
+    {
+        key: 'onus',
+        label: 'ONU bermasalah',
+        description: 'Pelanggan yang ONU-nya LOS, mati listrik, offline atau redamannya buruk (dari NMS), di semua tingkat zoom.',
+    },
     { key: 'cables', label: 'Kabel', description: 'Jalur kabel, tipis dan abu-abu sebagai latar.' },
     { key: 'pops', label: 'POP', description: 'Lokasi POP / OLT, dipudarkan.' },
     { key: 'odcs', label: 'ODC', description: 'Titik ODC, dipudarkan.' },
