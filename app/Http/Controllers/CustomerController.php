@@ -8,6 +8,7 @@ use App\Models\Cable;
 use App\Models\Customer;
 use App\Models\Odp;
 use App\Models\OdpPort;
+use App\Models\Onu;
 use App\Models\TicketingCustomer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -43,10 +44,14 @@ class CustomerController extends Controller
             ->limit(self::MARKER_LIMIT)
             ->get(['id', 'name', 'customer_code', 'lat', 'lng']);
 
+        // ONU status from the NMS, for coloring the markers in Monitoring mode.
+        $onus = Onu::whereIn('customer_id', $customers->pluck('id'))->get(['customer_id', 'status_code', 'rx_power'])->keyBy('customer_id');
+
         return response()->json([
             'customers' => $customers->map(fn (Customer $c) => [
                 ...$c->only('id', 'name', 'customer_code', 'lat', 'lng'),
                 'odp_latlng' => $c->port?->odp ? [$c->port->odp->lat, $c->port->odp->lng] : null,
+                'onu' => ($onu = $onus->get($c->id)) ? ['status_code' => $onu->status_code, 'rx_power' => $onu->rx_power] : null,
             ]),
             'truncated' => $customers->count() >= self::MARKER_LIMIT,
         ]);
@@ -64,6 +69,9 @@ class CustomerController extends Controller
                     'synced_at' => $customer->ticketing->synced_at?->toIso8601String(),
                     'network' => $customer->ticketing->network,
                 ] : null,
+                // The ONU as the NMS reports it (null: not matched, or the NMS is not connected).
+                'onu' => Onu::where('customer_id', $customer->id)->latest('updated_at')->first()?->panelData(),
+                'bad_rx' => (float) config('services.provolt.bad_rx'),
                 // Drop cables running to the house.
                 'cables' => Cable::reaching($customer)->orderBy('id')->get(['id', 'code', 'type', 'cores', 'length_m']),
             ],

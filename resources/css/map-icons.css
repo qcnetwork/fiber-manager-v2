@@ -372,3 +372,23 @@
 .dark .leaflet-control-layers-separator {
     border-top-color: rgb(255 255 255 / 0.15);
 }
+
+/* ONU that went down recently (NMS, Monitoring mode): its white ring pulses outward. */
+.onu-recent {
+    animation: onu-pulse 1.6s ease-out infinite;
+}
+@keyframes onu-pulse {
+    0% {
+        stroke-width: 2px;
+        stroke-opacity: 1;
+    }
+    100% {
+        stroke-width: 14px;
+        stroke-opacity: 0;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .onu-recent {
+        animation: none;
+    }
+}

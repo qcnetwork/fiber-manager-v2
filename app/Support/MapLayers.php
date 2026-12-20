@@ -26,6 +26,8 @@ final class MapLayers
         // Monitoring mode: the network stays as a faded backdrop; joints and guide lines are never shown there.
         'monitoring' => [
             'tickets' => true,
+            'onus' => true,
+            'onus_old' => false,
             'cables' => true,
             'pops' => true,
             'odcs' => false,

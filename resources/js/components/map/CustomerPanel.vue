@@ -3,8 +3,11 @@ import PhotoGallery from '@/components/map/PhotoGallery.vue';
 import { Button } from '@/components/ui/button';
 import { cableTypes, formatLength } from '@/lib/cables';
 import type { Customer } from '@/types';
-import { ArrowRightLeft, Link2, MapPinOff, Navigation, Pencil, X } from '@lucide/vue';
-import { computed } from 'vue';
+import { BAD_RX_COLOR, formatDbm, ONU_ONLINE, onuStatusColor } from '@/lib/onus';
+import { ticketAge } from '@/lib/tickets';
+import { router } from '@inertiajs/vue3';
+import { ArrowRightLeft, Link2, LoaderCircle, MapPinOff, Navigation, Pencil, RefreshCw, X } from '@lucide/vue';
+import { computed, ref } from 'vue';
 
 const props = defineProps<{
     customer: Customer;
@@ -45,6 +48,29 @@ const odpDistance = computed(() => {
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(o.lat * rad) * Math.cos(c.lat * rad) * Math.sin(dLng / 2) ** 2;
     return 2 * 6371000 * Math.asin(Math.sqrt(a));
 });
+// ---- ONU from the NMS: status, signal, last changes, and a read straight from the OLT ("Cek").
+const onu = computed(() => props.customer.onu ?? null);
+const badRx = computed(() => props.customer.bad_rx ?? -27);
+const weak = computed(() => !!onu.value && onu.value.status_code === ONU_ONLINE && onu.value.rx_power !== null && onu.value.rx_power < badRx.value);
+const onuColor = computed(() => (weak.value ? BAD_RX_COLOR : onuStatusColor(onu.value?.status_code ?? 0)));
+const checking = ref(false);
+function checkOnu() {
+    if (!onu.value) return;
+    router.post(
+        route('monitoring.onus.refresh', { onu: onu.value.id }),
+        {},
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onStart: () => (checking.value = true),
+            onFinish: () => {
+                checking.value = false;
+                emit('refresh');
+            },
+        },
+    );
+}
+const formatTime = (iso: string) => new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 </script>
 
 <template>
@@ -64,6 +90,47 @@ const odpDistance = computed(() => {
             </div>
             <Button variant="ghost" size="icon" @click="emit('close')"><X class="size-4" /></Button>
         </div>
+
+        <!-- ONU status from the NMS -->
+        <section v-if="onu" class="rounded-xl bg-muted/60 p-3 text-sm">
+            <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="text-xs font-medium text-muted-foreground">
+                        ONU · {{ onu.olt ?? 'OLT' }} · {{ onu.pon_port }}:{{ onu.onu_number }}
+                    </div>
+                    <div class="flex items-center gap-1.5 font-semibold" :style="{ color: onuColor }">
+                        <span class="size-2.5 rounded-full" :style="{ background: onuColor }" />{{ weak ? 'Redaman buruk' : onu.status }}
+                        <span v-if="onu.status_changed_at && onu.status_code !== ONU_ONLINE" class="text-xs font-normal text-muted-foreground"
+                            >sejak {{ ticketAge(onu.status_changed_at) }}</span
+                        >
+                    </div>
+                </div>
+                <Button size="sm" variant="outline" :disabled="checking" title="Baca status ONU langsung dari OLT" @click="checkOnu">
+                    <LoaderCircle v-if="checking" class="size-3.5 animate-spin" /><RefreshCw v-else class="size-3.5" /> Cek
+                </Button>
+            </div>
+            <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+                <dt class="text-muted-foreground">Rx ONU</dt>
+                <dd class="tabular-nums" :class="weak && 'font-semibold text-orange-600'">{{ formatDbm(onu.rx_power) }}</dd>
+                <dt class="text-muted-foreground">Tx ONU</dt>
+                <dd class="tabular-nums">{{ formatDbm(onu.tx_power) }}</dd>
+                <dt class="text-muted-foreground">SN di NMS</dt>
+                <dd class="font-mono">{{ onu.serial_number ?? '—' }}</dd>
+                <dt v-if="onu.name" class="text-muted-foreground">Nama di OLT</dt>
+                <dd v-if="onu.name" class="wrap-anywhere">{{ onu.name }}</dd>
+            </dl>
+            <div v-if="onu.events.length" class="mt-2 border-t border-foreground/10 pt-2">
+                <div class="mb-1 text-xs font-medium text-muted-foreground">Perubahan status</div>
+                <ul class="space-y-0.5 text-xs">
+                    <li v-for="(e, i) in onu.events" :key="i" class="flex gap-2">
+                        <span class="w-24 shrink-0 text-muted-foreground tabular-nums">{{ formatTime(e.at) }}</span>
+                        <span
+                            >{{ e.from ?? '?' }} → <span class="font-medium" :style="{ color: onuStatusColor(e.to_code) }">{{ e.to }}</span></span
+                        >
+                    </li>
+                </ul>
+            </div>
+        </section>
 
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
             <dt class="text-muted-foreground">ODP</dt>

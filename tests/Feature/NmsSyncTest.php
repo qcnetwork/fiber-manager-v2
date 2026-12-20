@@ -191,7 +191,13 @@ class NmsSyncTest extends TestCase
         $make(8, Onu::LOS, ['status_changed_at' => null]);
         $make(9, Onu::LOS, ['status_changed_at' => now()->subDays(3)]);
 
-        $this->actingAs($this->user(Role::AdminArea, $this->area))->getJson('/monitoring/onus')
+        $admin = $this->user(Role::AdminArea, $this->area);
+        $this->actingAs($admin)->getJson('/monitoring/onus')
+            ->assertOk()
+            ->assertJsonCount(4, 'problems')
+            ->assertJsonPath('page.total', 4);
+
+        $this->getJson('/monitoring/onus?filter=semua')
             ->assertOk()
             ->assertJsonPath('summary.total', 8)
             ->assertJsonPath('summary.los', 5)
@@ -209,6 +215,8 @@ class NmsSyncTest extends TestCase
             ->assertJsonPath('odp_outages.0.los', 2)
             ->assertJsonPath('olts', null);
 
+        $this->getJson('/monitoring/onus?filter=rx')->assertJsonCount(1, 'problems')->assertJsonPath('problems.0.rx_power', -29.5);
+        $this->getJson('/monitoring/onus?filter=semua&page=2')->assertJsonCount(0, 'problems')->assertJsonPath('page.current', 2);
         $this->getJson('/monitoring/onus?q=budi')->assertJsonCount(1, 'results')->assertJsonPath('results.0.odp.code', 'ODP-KDW-01');
 
         $this->actingAs($this->user(Role::Helpdesk))->getJson('/monitoring/onus')
@@ -253,6 +261,58 @@ class NmsSyncTest extends TestCase
         $this->put('/admin/nms-olts/5', ['olt_id' => null])->assertSessionHas('notice');
         $this->assertNull($this->olt->fresh()->provolt_olt_id);
         $this->assertSame('olt-kry', $nms->fresh()->name);
+    }
+
+    public function test_the_map_shows_customers_by_onu_status()
+    {
+        NmsOlt::create(['id' => 1, 'name' => 'olt-kdw']);
+        $down = $this->customerOnPort(1, ['name' => 'Ani', 'lat' => -7.01, 'lng' => 109.71]);
+        $weak = $this->customerOnPort(2, ['name' => 'Budi', 'lat' => -7.02, 'lng' => 109.72]);
+        $fine = $this->customerOnPort(3, ['name' => 'Citra', 'lat' => -7.03, 'lng' => 109.73]);
+        $noLocation = $this->customerOnPort(4, ['name' => 'Dodi']);
+        $left = $this->customerOnPort(5, ['name' => 'Eko (berhenti)', 'lat' => -7.04, 'lng' => 109.74]);
+        $onu = fn (Customer $c, int $number, int $code, array $extra = []) => Onu::create([
+            'nms_olt_id' => 1, 'pon_port' => '1/2/13', 'onu_number' => $number, 'status' => Onu::statusLabel($code), 'status_code' => $code,
+            'stable_code' => $code, 'customer_id' => $c->id, 'area_id' => $this->area->id, ...$extra,
+        ]);
+        $los = $onu($down, 1, Onu::LOS, ['status_changed_at' => now()->subMinutes(5), 'rx_power' => null]);
+        $onu($weak, 2, Onu::ONLINE, ['rx_power' => -28.4]);
+        $onu($fine, 3, Onu::ONLINE, ['rx_power' => -21.0]);
+        $onu($noLocation, 4, Onu::LOS);
+        $onu($left, 5, Onu::DYING_GASP, ['status_changed_at' => null]);
+        OnuEvent::create(['onu_id' => $los->id, 'from_code' => 4, 'to_code' => 2, 'source' => 'sinkron', 'detected_at' => now()->subMinutes(5)]);
+        $this->actingAs($this->user(Role::Teknisi, $this->area));
+
+        // The "ONU bermasalah" layer: down or weak customers with a location, at any zoom.
+        $this->getJson('/map/onus')
+            ->assertOk()
+            ->assertJsonCount(2, 'problems')
+            ->assertJsonFragment(['customer_id' => $down->id, 'status' => 'LOS', 'recent' => true])
+            ->assertJsonFragment(['customer_id' => $weak->id, 'rx_power' => -28.4, 'recent' => false])
+            ->assertJsonPath('old', null)
+            ->assertJsonPath('old_count', 1)
+            ->assertJsonPath('truncated', false);
+
+        $this->getJson('/map/onus?old=1')
+            ->assertJsonCount(2, 'problems')
+            ->assertJsonCount(1, 'old')
+            ->assertJsonPath('old.0.customer_id', $left->id);
+
+        // Customer markers carry their ONU status.
+        $this->getJson('/map/customers?bbox=109.7,-7.05,109.75,-7.0')
+            ->assertOk()
+            ->assertJsonFragment(['id' => $fine->id, 'onu' => ['status_code' => 4, 'rx_power' => -21]]);
+
+        // The panel shows the ONU with its last changes.
+        $this->getJson("/customers/{$down->id}")
+            ->assertOk()
+            ->assertJsonPath('customer.onu.status', 'LOS')
+            ->assertJsonPath('customer.onu.olt', 'ZTE-C300')
+            ->assertJsonPath('customer.onu.events.0.from', 'Online')
+            ->assertJsonPath('customer.onu.events.0.to', 'LOS')
+            ->assertJsonPath('customer.bad_rx', -27);
+
+        $this->getJson("/customers/{$fine->id}")->assertJsonPath('customer.onu.rx_power', -21);
     }
 
     public function test_the_command_runs_quietly_until_a_key_is_set()

@@ -41,6 +41,7 @@ import {
     ticketMatches,
     type TicketFilter,
 } from '@/lib/tickets';
+import { BAD_RX_COLOR, onuStatusColor, type OnuMapData } from '@/lib/onus';
 import type {
     Area,
     AssetKind,
@@ -96,7 +97,7 @@ import {
     Spline,
     Ticket,
 } from '@lucide/vue';
-import { useDebounceFn, useFullscreen, useMediaQuery } from '@vueuse/core';
+import { useDebounceFn, useDocumentVisibility, useFullscreen, useIntervalFn, useMediaQuery } from '@vueuse/core';
 import { computed, nextTick, onMounted, provide, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -231,6 +232,30 @@ if (linkedTicket) {
     });
 }
 const openTicketCount = computed(() => liveTickets.value?.tickets.length ?? 0);
+
+// ---- ONU status from the NMS: polled every minute in monitoring mode while the tab is visible.
+const mapOnus = ref<OnuMapData | null>(null);
+const pageVisibility = useDocumentVisibility();
+// "ONU mati lama" is only fetched while its layer is on.
+const showOnuOld = ref(props.mapLayers.monitoring.onus_old);
+async function loadOnus() {
+    if (!monitoring.value) return;
+    try {
+        mapOnus.value = await getJson<OnuMapData>(route('map.onus'), { area_id: filters.value.area_id, old: showOnuOld.value ? 1 : 0 });
+    } catch {
+        // Keep what is shown; the next poll tries again.
+    }
+}
+useIntervalFn(() => pageVisibility.value === 'visible' && loadOnus(), 60_000);
+watch([monitoring, () => filters.value.area_id, showOnuOld], loadOnus, { immediate: true });
+watch(pageVisibility, (v) => v === 'visible' && loadOnus());
+const onuLegend = [
+    { label: 'LOS', color: onuStatusColor(2) },
+    { label: 'Dying Gasp (listrik)', color: onuStatusColor(5) },
+    { label: 'Offline', color: onuStatusColor(7) },
+    { label: 'Redaman buruk', color: BAD_RX_COLOR },
+    { label: 'Online (titik pelanggan)', color: onuStatusColor(4) },
+];
 
 // The list's filter also decides what the map shows; it stays while the list is closed (the Tiket button says so).
 const ticketFilter = ref<TicketFilter>(emptyTicketFilter());
@@ -1122,6 +1147,11 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         :tickets="filteredTickets"
                         :incidents="filteredIncidents"
                         :odp-alerts="liveTickets?.odp_alerts ?? []"
+                        :onu-problems="mapOnus?.problems ?? []"
+                        :onu-old="mapOnus?.old ?? []"
+                        @onu-old-toggle="(on: boolean) => (showOnuOld = on)"
+                        :onu-outages="mapOnus?.odp_outages ?? []"
+                        :bad-rx="mapOnus?.bad_rx"
                         @bounds="onBounds"
                         @customers-toggle="(on) => (showCustomers = on)"
                         @select="onMapSelect"
@@ -1381,6 +1411,19 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                             <div><span class="mr-1 inline-block size-2.5 rounded-full bg-green-600 align-[-1px]" />Teknisi di lokasi</div>
                             <div><span class="mr-1 inline-block size-2.5 rounded-full border-2 border-red-600 align-[-1px]" />ODP waspada</div>
                             <div class="mt-1 text-muted-foreground">Berkedip = prioritas tinggi</div>
+                            <div class="mt-1.5 mb-1 font-semibold">ONU (NMS)</div>
+                            <div v-for="o in onuLegend" :key="o.label">
+                                <span class="mr-1 inline-block size-2.5 rounded-full align-[-1px]" :style="{ background: o.color }" />{{ o.label }}
+                            </div>
+                            <div>
+                                <span class="mr-1 inline-block size-2.5 rounded-full border-2 border-dashed border-red-600 align-[-1px]" />ODP banyak
+                                LOS
+                            </div>
+                            <div class="mt-1 text-muted-foreground">Berdenyut = baru turun (24 jam)</div>
+                            <div class="text-muted-foreground">Peta jauh: hanya LOS & baru turun</div>
+                            <div class="text-muted-foreground">
+                                Mati lama: layer "ONU mati lama"<template v-if="mapOnus?.old_count"> ({{ mapOnus.old_count }})</template>
+                            </div>
                         </template>
                         <template v-else>
                             <div class="mb-1 font-semibold">Okupansi ODP</div>
@@ -1417,6 +1460,13 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                                 ? 'Perbesar peta untuk menampilkan pelanggan.'
                                 : 'Terlalu banyak pelanggan di layar — sebagian tidak ditampilkan, perbesar peta.'
                         }}
+                    </div>
+                    <div
+                        v-else-if="monitoring && (mapOnus?.truncated || (showOnuOld && mapOnus?.old_truncated))"
+                        :class="toolbarOnMap && '@max-2xl/map:bottom-32'"
+                        class="absolute bottom-6 left-1/2 z-10 w-max max-w-[90%] -translate-x-1/2 rounded-full map-glass px-3.5 py-1.5 text-xs font-medium text-red-700 dark:text-red-300"
+                    >
+                        Terlalu banyak ONU bermasalah untuk digambar semua — pilih area di atas untuk melihat semuanya.
                     </div>
                 </div>
 

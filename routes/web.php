@@ -57,6 +57,7 @@ Route::middleware(['auth', 'verified', EnsureNotSales::class])->group(function (
     Route::get('map', [MapController::class, 'index'])->name('map');
     Route::get('map/nearest', [MapController::class, 'nearest'])->name('map.nearest');
     Route::get('map/tickets', [LiveTicketController::class, 'index'])->middleware('throttle:30,1')->name('map.tickets');
+    Route::get('map/onus', [OnuMonitorController::class, 'map'])->middleware('throttle:30,1')->name('map.onus');
     Route::inertia('monitoring', 'Monitoring')->name('monitoring');
     Route::get('monitoring/onus', [OnuMonitorController::class, 'index'])->middleware('throttle:30,1')->name('monitoring.onus');
     Route::post('monitoring/onus/{onu}/refresh', [OnuMonitorController::class, 'refresh'])->middleware('throttle:10,1')->name('monitoring.onus.refresh');

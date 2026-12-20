@@ -10,6 +10,7 @@ use App\Models\Setting;
 use App\Services\NmsSync;
 use App\Services\ProvoltApi;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,23 +28,41 @@ class OnuMonitorController extends Controller
     /** The copy counts as old when the last good sync is older than this. */
     private const STALE_MINUTES = 10;
 
-    private const MAX_PROBLEMS = 1000;
+    /** Rows per page of the problem list on the Monitoring page. */
+    private const PAGE_SIZE = 100;
+
+    /** Markers per map layer; more and the layer says so instead of silently leaving some out. */
+    private const MAP_LIMIT = 3000;
+
+    /** Filters of the problem list (the summary tiles). */
+    public const FILTERS = ['baru', 'semua', 'los', 'dying', 'offline', 'auth', 'rx'];
 
     public function index(Request $request, ProvoltApi $api): JsonResponse
     {
         $user = $request->user();
-        $q = trim((string) ($request->validate(['q' => ['nullable', 'string', 'max:100']])['q'] ?? ''));
+        $params = $request->validate([
+            'q' => ['nullable', 'string', 'max:100'],
+            'filter' => ['nullable', 'in:'.implode(',', self::FILTERS)],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $q = trim((string) ($params['q'] ?? ''));
         $badRx = (float) config('services.provolt.bad_rx');
         $visible = fn () => Onu::query()->visibleTo($user);
         $recent = now()->subHours((int) config('services.provolt.recent_hours'));
-        $problem = fn (Builder $w) => $w->whereIn('status_code', Onu::DOWN)
-            ->orWhere(fn (Builder $o) => $o->where('status_code', Onu::ONLINE)->where('rx_power', '<', $badRx));
 
         $lastSync = Setting::get(NmsSync::LAST_SYNC_KEY);
         $lastAttempt = Setting::get(NmsSync::LAST_ATTEMPT_KEY);
         $error = Setting::get(NmsSync::LAST_ERROR_KEY);
 
         $byStatus = $visible()->selectRaw('status_code, count(*) as n')->groupBy('status_code')->pluck('n', 'status_code');
+
+        // One page of the chosen filter: newest changes first, ONUs down since before the first sync last.
+        $problems = $this->filtered($visible(), $params['filter'] ?? 'baru', $badRx, $recent)
+            ->orderByRaw('status_changed_at is null')
+            ->orderByDesc('status_changed_at')
+            ->orderByRaw('case when status_code = ? then 1 else 0 end', [Onu::ONLINE])
+            ->orderBy('id')
+            ->paginate(self::PAGE_SIZE, ['*'], 'page', $params['page'] ?? 1);
 
         return response()->json([
             'configured' => $api->configured(),
@@ -64,23 +83,93 @@ class OnuMonitorController extends Controller
                 'dying_gasp' => (int) ($byStatus[Onu::DYING_GASP] ?? 0),
                 'offline' => (int) ($byStatus[Onu::OFFLINE] ?? 0),
                 'auth_failed' => (int) ($byStatus[Onu::AUTH_FAILED] ?? 0),
-                'bad_rx' => $visible()->where('status_code', Onu::ONLINE)->where('rx_power', '<', $badRx)->count(),
+                'bad_rx' => $this->filtered($visible(), 'rx', $badRx, $recent)->count(),
                 'matched' => $visible()->whereNotNull('customer_id')->count(),
-                'problems' => $visible()->where($problem)->count(),
-                'recent' => $visible()->whereIn('status_code', Onu::DOWN)->where('status_changed_at', '>=', $recent)->count(),
+                'problems' => $this->filtered($visible(), 'semua', $badRx, $recent)->count(),
+                'recent' => $this->filtered($visible(), 'baru', $badRx, $recent)->count(),
             ],
             'pon_outages' => $this->ponOutages($visible, $recent),
             'odp_outages' => $this->odpOutages($visible, $recent),
-            // Newest changes first; ONUs whose change was never seen (down since before the first sync) last.
-            'problems' => $this->rows($visible()
-                ->where($problem)
-                ->orderByRaw('status_changed_at is null')
-                ->orderByDesc('status_changed_at')
-                ->orderByRaw('case when status_code = ? then 1 else 0 end', [Onu::ONLINE])
-                ->limit(self::MAX_PROBLEMS)),
-            'results' => $q === '' ? null : $this->rows($this->search($visible(), $q)->limit(50)),
+            'problems' => $this->rows($problems->getCollection()),
+            'page' => ['current' => $problems->currentPage(), 'last' => $problems->lastPage(), 'total' => $problems->total()],
+            'results' => $q === '' ? null : $this->rows($this->search($visible(), $q)->limit(50)->get()),
             'olts' => $user->isAdministrator() ? $this->olts() : null,
         ]);
+    }
+
+    /**
+     * Map layers of Monitoring mode, at every zoom level:
+     *   - problems ("ONU bermasalah"): LOS, a weak signal, or anything that went down recently;
+     *   - old ("ONU mati lama", only with old=1): Dying Gasp / Offline / Auth Failed for longer, mostly customers who left;
+     * plus the ODPs where several customers went LOS recently. Polled every minute.
+     */
+    public function map(Request $request, ProvoltApi $api): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate(['area_id' => ['nullable', 'integer'], 'old' => ['nullable', 'boolean']]);
+        $badRx = (float) config('services.provolt.bad_rx');
+        $recent = now()->subHours((int) config('services.provolt.recent_hours'));
+        $visible = fn () => Onu::query()->visibleTo($user)
+            ->when($data['area_id'] ?? null, fn (Builder $q, $area) => $q->where('onus.area_id', $area));
+        $located = fn (Builder $q) => $q->join('customers', 'customers.id', '=', 'onus.customer_id')->whereNotNull('customers.lat');
+
+        $current = fn (Builder $w) => $w->where('onus.status_code', Onu::LOS)
+            ->orWhere(fn (Builder $o) => $o->where('onus.status_code', Onu::ONLINE)->where('onus.rx_power', '<', $badRx))
+            ->orWhere(fn (Builder $o) => $o->whereIn('onus.status_code', Onu::DOWN)->where('onus.status_changed_at', '>=', $recent));
+        $old = fn (Builder $w) => $w->whereIn('onus.status_code', [Onu::DYING_GASP, Onu::OFFLINE, Onu::AUTH_FAILED])
+            ->where(fn (Builder $o) => $o->whereNull('onus.status_changed_at')->orWhere('onus.status_changed_at', '<', $recent));
+
+        $problems = $this->markers($located($visible())->where($current), $recent);
+        $oldMarkers = ($data['old'] ?? false) ? $this->markers($located($visible())->where($old), $recent) : null;
+
+        return response()->json([
+            'configured' => $api->configured(),
+            'synced_at' => Setting::get(NmsSync::LAST_SYNC_KEY),
+            'bad_rx' => $badRx,
+            'problems' => $problems,
+            'truncated' => count($problems) >= self::MAP_LIMIT,
+            'old' => $oldMarkers,
+            'old_count' => $located($visible())->where($old)->count(),
+            'old_truncated' => $oldMarkers !== null && count($oldMarkers) >= self::MAP_LIMIT,
+            'odp_outages' => $this->odpOutages($visible, $recent),
+        ]);
+    }
+
+    /** The ONUs of one problem filter: baru (down recently), semua, los, dying, offline, auth, rx (weak signal). */
+    private function filtered(Builder $query, string $filter, float $badRx, Carbon $recent): Builder
+    {
+        return match ($filter) {
+            'baru' => $query->whereIn('status_code', Onu::DOWN)->where('status_changed_at', '>=', $recent),
+            'los' => $query->where('status_code', Onu::LOS),
+            'dying' => $query->where('status_code', Onu::DYING_GASP),
+            'offline' => $query->where('status_code', Onu::OFFLINE),
+            'auth' => $query->where('status_code', Onu::AUTH_FAILED),
+            'rx' => $query->where('status_code', Onu::ONLINE)->where('rx_power', '<', $badRx),
+            default => $query->where(fn (Builder $w) => $w->whereIn('status_code', Onu::DOWN)
+                ->orWhere(fn (Builder $o) => $o->where('status_code', Onu::ONLINE)->where('rx_power', '<', $badRx))),
+        };
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function markers(Builder $query, Carbon $recent): array
+    {
+        return $query->limit(self::MAP_LIMIT)
+            ->get(['onus.customer_id', 'customers.name', 'customers.customer_code', 'customers.lat', 'customers.lng', 'onus.status_code',
+                'onus.rx_power', 'onus.status_changed_at'])
+            ->map(fn ($r) => [
+                'customer_id' => (int) $r->customer_id,
+                'name' => $r->name,
+                'customer_code' => $r->customer_code,
+                'lat' => (float) $r->lat,
+                'lng' => (float) $r->lng,
+                'status_code' => (int) $r->status_code,
+                'status' => Onu::statusLabel((int) $r->status_code),
+                'rx_power' => $r->rx_power === null ? null : (float) $r->rx_power,
+                'status_changed_at' => $r->status_changed_at ? Carbon::parse($r->status_changed_at)->toIso8601String() : null,
+                'recent' => in_array((int) $r->status_code, Onu::DOWN, true) && $r->status_changed_at && Carbon::parse($r->status_changed_at)->gte($recent),
+            ])
+            ->values()
+            ->all();
     }
 
     /** Reads one ONU straight from its OLT through the NMS ("Cek sekarang"). */
@@ -189,15 +278,15 @@ class OnuMonitorController extends Controller
             ->orderBy('name');
     }
 
-    private function rows(Builder $query): array
+    private function rows(EloquentCollection $onus): array
     {
-        return $query->with([
+        return $onus->load([
             'nmsOlt:id,name',
             'nmsOlt.olt:id,code,provolt_olt_id',
             'customer:id,name,customer_code',
             'customer.port:id,odp_id,customer_id,number',
             'customer.port.odp' => fn ($q) => $q->withoutGlobalScope('area')->select('id', 'code'),
-        ])->get()->map(fn (Onu $o) => [
+        ])->map(fn (Onu $o) => [
             'id' => $o->id,
             'olt' => $o->nmsOlt?->olt?->code ?? $o->nmsOlt?->name,
             'pon_port' => $o->pon_port,
