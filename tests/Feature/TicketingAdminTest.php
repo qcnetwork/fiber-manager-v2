@@ -10,7 +10,9 @@ use App\Models\Customer;
 use App\Models\Odp;
 use App\Models\OdpPort;
 use App\Models\TicketingCustomer;
+use App\Models\TicketingDevice;
 use App\Models\User;
+use App\Support\OntSerial;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -82,7 +84,7 @@ class TicketingAdminTest extends TestCase
 
         $this->actingAs($admin)->get('/admin/ticketing')->assertInertia(fn (Assert $page) => $page
             ->component('admin/Ticketing')
-            ->where('summary', ['ticketing' => 3, 'customers' => 3, 'linked' => 2, 'unlinked' => 1, 'not_installed' => 1])
+            ->where('summary', ['ticketing' => 3, 'customers' => 3, 'linked' => 2, 'unlinked' => 1, 'not_installed' => 1, 'devices' => 0])
             ->has('rows.data', 1)
             ->where('rows.data.0.name', 'Belum'));
 
@@ -120,6 +122,35 @@ class TicketingAdminTest extends TestCase
         $other = $this->customerOnPort(5, ['name' => 'Lain']);
         $this->post('/admin/ticketing/link', ['customer_id' => $customer->id, 'ticketing_id' => '2013.0599'])->assertSessionHasErrors('ticketing_id');
         $this->post('/admin/ticketing/link', ['customer_id' => $other->id, 'ticketing_id' => '2013.0599'])->assertSessionHasErrors('ticketing_id');
+    }
+
+    public function test_the_sn_tab_lists_serials_the_sync_leaves_alone_and_linking_fills_an_empty_one()
+    {
+        TicketingCustomer::factory()->create(['ticketing_id' => 'T-1']);
+        TicketingCustomer::factory()->create(['ticketing_id' => 'T-2']);
+        TicketingCustomer::factory()->create(['ticketing_id' => 'T-3']);
+        $device = fn (string $sn, string $customer, bool $installed = true) => TicketingDevice::create([
+            'serial_number' => $sn, 'sn_key' => OntSerial::key($sn), 'ticketing_customer_id' => $customer,
+            'is_installed' => $installed, 'item_name' => 'MODEM ZTE F670L',
+        ]);
+        $device('ZTEG00000001', 'T-1');
+        $device('ZTEG00000002', 'T-2');
+        $device('ZTEG00000003', 'T-3');
+        $this->customerOnPort(1, ['customer_code' => 'T-1', 'name' => 'Cocok', 'ont_sn' => 'zteg 00000001']);
+        $this->customerOnPort(2, ['customer_code' => 'T-2', 'name' => 'Beda', 'ont_sn' => 'ABCD0001']);
+        $new = $this->customerOnPort(3, ['customer_code' => 'LAMA', 'name' => 'Baru ditautkan']);
+        $admin = $this->user(Role::SuperAdmin, true);
+
+        $this->actingAs($admin)->get('/admin/ticketing?tab=beda-sn')->assertInertia(fn (Assert $page) => $page
+            ->where('summary.devices', 3)
+            ->has('rows.data', 1)
+            ->where('rows.data.0.name', 'Beda')
+            ->where('rows.data.0.ont_sn', 'ABCD0001')
+            ->where('rows.data.0.reason', 'beda')
+            ->where('rows.data.0.devices.0.serial_number', 'ZTEG00000002'));
+
+        $this->post('/admin/ticketing/link', ['customer_id' => $new->id, 'ticketing_id' => 'T-3'])->assertSessionHas('notice');
+        $this->assertSame('ZTEG00000003', $new->fresh()->ont_sn);
     }
 
     public function test_the_port_form_search_lists_unlinked_ticketing_customers_for_field_staff_only()

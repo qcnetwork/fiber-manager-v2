@@ -8,8 +8,10 @@ use App\Models\Customer;
 use App\Models\Odp;
 use App\Models\Setting;
 use App\Models\TicketingCustomer;
+use App\Models\TicketingDevice;
 use App\Models\TicketingSyncRun;
 use App\Services\TicketingSync;
+use App\Support\OntSerial;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -48,9 +50,12 @@ class TicketingSyncTest extends TestCase
         ];
     }
 
-    private function fakeCustomers(array $records): void
+    private function fakeCustomers(array $records, array $devices = []): void
     {
-        Http::fake(['*/customers*' => Http::response(['data' => $records, 'meta' => ['page' => 1, 'last_page' => 1]])]);
+        Http::fake([
+            '*/customers*' => Http::response(['data' => $records, 'meta' => ['page' => 1, 'last_page' => 1]]),
+            '*/devices*' => Http::response(['data' => $devices, 'meta' => ['page' => 1, 'last_page' => 1]]),
+        ]);
     }
 
     private function customerOnPort(array $attributes): Customer
@@ -124,7 +129,10 @@ class TicketingSyncTest extends TestCase
     public function test_changed_only_after_the_first_sync_and_the_moment_only_moves_on_success()
     {
         $page = ['data' => [$this->record()], 'meta' => ['page' => 1, 'last_page' => 1]];
-        Http::fake(['*/customers*' => Http::sequence()->push($page)->push($page)->push(['message' => 'boom'], 500)]);
+        Http::fake([
+            '*/customers*' => Http::sequence()->push($page)->push($page)->push(['message' => 'boom'], 500),
+            '*/devices*' => Http::response(['data' => [], 'meta' => ['last_page' => 1]]),
+        ]);
         $sync = app(TicketingSync::class);
 
         $this->travelTo('2026-12-03 01:00:00'); // 08:00 in Ticketing's zone
@@ -148,14 +156,132 @@ class TicketingSyncTest extends TestCase
     public function test_customers_missing_from_ticketing_are_not_deleted()
     {
         $customer = $this->customerOnPort(['customer_code' => '202501058', 'name' => 'Rika']);
-        Http::fake(['*/customers*' => Http::sequence()
-            ->push(['data' => [$this->record()], 'meta' => ['last_page' => 1]])
-            ->push(['data' => [], 'meta' => ['last_page' => 1]])]);
+        Http::fake([
+            '*/customers*' => Http::sequence()
+                ->push(['data' => [$this->record()], 'meta' => ['last_page' => 1]])
+                ->push(['data' => [], 'meta' => ['last_page' => 1]]),
+            '*/devices*' => Http::response(['data' => [], 'meta' => ['last_page' => 1]]),
+        ]);
         app(TicketingSync::class)->run(full: true);
         app(TicketingSync::class)->run(full: true);
 
         $this->assertModelExists($customer);
         $this->assertSame(1, TicketingCustomer::count());
+    }
+
+    private function device(string $serial, string $customerId, array $overrides = []): array
+    {
+        return [
+            'serial_number' => $serial,
+            'mac' => 'F4:2D:06:F5:75:7C',
+            'item' => ['code' => 'MDM001', 'name' => 'MODEM ZTE F670L'],
+            'customer' => ['id' => $customerId, 'name' => 'Pelanggan'],
+            'is_installed' => true,
+            'installed_at' => '2026-11-25',
+            'technician' => 'Dian',
+            'ticket_number' => 'PSB-20261125-0003',
+            'removed_at' => null,
+            'removed_reason' => null,
+            'updated_at' => '2026-11-25T14:02:00+07:00',
+            ...$overrides,
+        ];
+    }
+
+    public function test_an_empty_ont_sn_is_filled_from_the_device_installed_in_ticketing()
+    {
+        $empty = $this->customerOnPort(['customer_code' => 'C-1', 'name' => 'Kosong']);
+        $typed = Customer::create(['area_id' => $this->odp->area_id, 'customer_code' => 'C-2', 'name' => 'Diketik', 'ont_sn' => 'ABCD0001']);
+        $unlinked = Customer::create(['area_id' => $this->odp->area_id, 'customer_code' => 'LAMA', 'name' => 'Tidak tertaut']);
+        $this->fakeCustomers([], [
+            $this->device('ZTEGC8A1B2C3', 'C-1'),
+            $this->device('HWTC12345678', 'C-2'),
+            $this->device('ZTEG00000009', 'C-9'),
+        ]);
+
+        $run = app(TicketingSync::class)->run();
+
+        $this->assertNull($run->error);
+        $this->assertSame([3, 1], [$run->devices_fetched, $run->serials_filled]);
+        $this->assertSame('ZTEGC8A1B2C3', $empty->fresh()->ont_sn);
+        // An SN typed in FiberMap that Ticketing does not know is never overwritten.
+        $this->assertSame('ABCD0001', $typed->fresh()->ont_sn);
+        $this->assertNull($unlinked->fresh()->ont_sn);
+        $this->assertSame(3, TicketingDevice::count());
+        $this->assertDatabaseHas('ticketing_devices', [
+            'sn_key' => 'ZTEGC8A1B2C3', 'ticketing_customer_id' => 'C-1', 'item_name' => 'MODEM ZTE F670L', 'is_installed' => true,
+        ]);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/devices') && str_contains($r->url(), 'status=all'));
+    }
+
+    public function test_a_swapped_modem_replaces_the_sn_of_the_removed_one()
+    {
+        // The old SN in its hex notation: 48575443 = HWTC.
+        $customer = $this->customerOnPort(['customer_code' => 'C-1', 'name' => 'Ganti modem', 'ont_sn' => '48575443 12345678']);
+        $this->fakeCustomers([], [
+            $this->device('HWTC12345678', 'C-1', ['is_installed' => false, 'removed_at' => '2026-12-10T09:00:00+07:00', 'removed_reason' => 'Rusak']),
+            $this->device('ZTEGNEW00001', 'C-1', ['installed_at' => '2026-12-10']),
+        ]);
+
+        $run = app(TicketingSync::class)->run();
+
+        $this->assertSame(1, $run->serials_filled);
+        $this->assertSame('ZTEGNEW00001', $customer->fresh()->ont_sn);
+    }
+
+    public function test_the_same_sn_in_another_notation_and_several_devices_are_left_alone()
+    {
+        $same = $this->customerOnPort(['customer_code' => 'C-1', 'name' => 'Sama', 'ont_sn' => '4857544312345678']);
+        $two = Customer::create(['area_id' => $this->odp->area_id, 'customer_code' => 'C-2', 'name' => 'Dua perangkat']);
+        $this->fakeCustomers([], [
+            $this->device('hwtc 1234 5678', 'C-1'),
+            $this->device('ZTEG00000001', 'C-2'),
+            $this->device('ZTEG00000002', 'C-2'),
+        ]);
+
+        $run = app(TicketingSync::class)->run();
+
+        $this->assertSame(0, $run->serials_filled);
+        $this->assertSame('4857544312345678', $same->fresh()->ont_sn);
+        $this->assertNull($two->fresh()->ont_sn);
+    }
+
+    public function test_devices_are_pulled_changed_only_and_a_failure_keeps_the_customer_sync()
+    {
+        $customer = $this->customerOnPort(['customer_code' => '202501058', 'name' => 'lama']);
+        $customers = ['data' => [$this->record()], 'meta' => ['last_page' => 1]];
+        $devices = ['data' => [$this->device('ZTEGC8A1B2C3', '202501058')], 'meta' => ['last_page' => 1]];
+        Http::fake([
+            '*/customers*' => Http::response($customers),
+            '*/devices*' => Http::sequence()->push(['message' => 'boom'], 500)->push($devices)->push($devices),
+        ]);
+        $sync = app(TicketingSync::class);
+
+        $this->travelTo('2026-12-03 01:00:00');
+        $run = $sync->run();
+
+        $this->assertStringStartsWith('SN perangkat: ', $run->error);
+        $this->assertSame('Rika Contoh', $customer->fresh()->name);
+        $this->assertNotNull(Setting::get(TicketingSync::LAST_SYNC_KEY));
+        $this->assertNull(Setting::get(TicketingSync::LAST_DEVICE_SYNC_KEY));
+
+        // The devices are fetched in full again next time, since the failed pull never finished.
+        $this->travelTo('2026-12-03 01:10:00');
+        $run = $sync->run();
+        $this->assertNull($run->error);
+        $this->assertSame('ZTEGC8A1B2C3', $customer->fresh()->ont_sn);
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/devices') && ! str_contains($r->url(), 'updated_since'));
+
+        $this->travelTo('2026-12-03 01:20:00');
+        $sync->run();
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), '/devices') && str_contains(urldecode($r->url()), 'updated_since=2026-12-03T08:05:00'));
+    }
+
+    public function test_ont_serials_compare_across_notations()
+    {
+        $this->assertSame('HWTC12345678', OntSerial::key('48575443 12345678'));
+        $this->assertSame('HWTC12345678', OntSerial::key('hwtc-1234:5678'));
+        $this->assertSame('ABCD1234ABCD1234', OntSerial::key('ABCD1234ABCD1234'));
+        $this->assertNull(OntSerial::key('  '));
     }
 
     public function test_the_command_runs_quietly_until_a_token_is_set()

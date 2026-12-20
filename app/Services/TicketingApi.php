@@ -67,6 +67,17 @@ class TicketingApi
     }
 
     /**
+     * Every SN device at customers, installed and removed (Ticketing never deletes them, it marks them removed),
+     * optionally only those changed since a moment.
+     *
+     * @return Generator<int, array<string, mixed>>
+     */
+    public function eachDevice(?string $updatedSince = null): Generator
+    {
+        return $this->eachPage('/devices', array_filter(['status' => 'all', 'updated_since' => $updatedSince], fn ($v) => $v !== null));
+    }
+
+    /**
      * Every ticket (gangguan and PSB) still in progress.
      *
      * @return list<array<string, mixed>>

@@ -7,18 +7,26 @@ use App\Models\ActivityLog;
 use App\Models\Customer;
 use App\Models\Setting;
 use App\Models\TicketingCustomer;
+use App\Models\TicketingDevice;
 use App\Models\TicketingSyncRun;
+use App\Support\OntSerial;
 use Illuminate\Support\Carbon;
 use Throwable;
 
 /**
  * Pulls customers from the Ticketing API into ticketing_customers, then brings linked FiberMap customers
  * (customer_code = Ticketing id) in line: name/phone/address from Ticketing, location only when FiberMap has none.
- * Network data, package, ONT SN, status and ports in FiberMap are never touched; nothing is deleted.
+ *
+ * Then pulls the SN devices (modem / ONT) Ticketing records at customers into ticketing_devices, and fills the
+ * ONT SN of linked FiberMap customers from them: only an empty one, or one Ticketing says was removed from that
+ * customer (the modem was swapped). An SN typed in FiberMap that Ticketing does not know is never overwritten;
+ * it is listed on the admin page instead. Network data, package, status and ports are never touched; nothing is deleted.
  */
 class TicketingSync
 {
     public const LAST_SYNC_KEY = 'ticketing.last_sync_at';
+
+    public const LAST_DEVICE_SYNC_KEY = 'ticketing.last_device_sync_at';
 
     /** Ticketing works in local time; updated_since is sent in its zone, like its documentation's examples. */
     private const TICKETING_TZ = 'Asia/Jakarta';
@@ -35,7 +43,7 @@ class TicketingSync
 
     /**
      * Runs one sync; a failure is recorded on the returned run (error) instead of thrown.
-     * The last-sync moment only advances when every page was fetched.
+     * Customers and devices each keep their own last-sync moment, which only advances when every page was fetched.
      */
     public function run(bool $full = false, ?int $userId = null): TicketingSyncRun
     {
@@ -50,25 +58,36 @@ class TicketingSync
             'created' => 0,
             'changed' => 0,
             'customers_updated' => 0,
+            'devices_fetched' => 0,
+            'serials_filled' => 0,
         ]);
 
-        $since = $full ? null : Carbon::parse($last)->subMinutes(self::OVERLAP_MINUTES)
-            ->setTimezone(self::TICKETING_TZ)->format('Y-m-d\TH:i:s');
+        $errors = [];
 
-        try {
-            foreach ($this->api->eachCustomer($since) as $record) {
+        $errors[] = $this->attempt(function () use ($run, $full, $last) {
+            foreach ($this->api->eachCustomer($full ? null : $this->since($last)) as $record) {
                 $run->fetched++;
                 $this->store($record, $run);
             }
             $run->customers_updated = $this->applyToCustomers();
             Setting::put(self::LAST_SYNC_KEY, $run->started_at->toIso8601String());
-        } catch (TicketingApiException $e) {
-            $run->error = $e->getMessage();
-        } catch (Throwable $e) {
-            report($e);
-            $run->error = 'Sinkron gagal: '.$e->getMessage();
-        }
+        });
 
+        $errors[] = $this->attempt(function () use ($run, $full) {
+            $lastDevices = Setting::get(self::LAST_DEVICE_SYNC_KEY);
+            foreach ($this->api->eachDevice($full || ! $lastDevices ? null : $this->since($lastDevices)) as $record) {
+                $run->devices_fetched++;
+                $this->storeDevice($record);
+            }
+            Setting::put(self::LAST_DEVICE_SYNC_KEY, $run->started_at->toIso8601String());
+        }, 'SN perangkat: ');
+
+        // Also after a failed device pull: customers may have been linked since the last run.
+        $errors[] = $this->attempt(function () use ($run) {
+            $run->serials_filled = $this->applySerials();
+        }, 'SN perangkat: ');
+
+        $run->error = implode(' · ', array_filter($errors)) ?: null;
         $run->finished_at = now();
         $run->save();
 
@@ -113,6 +132,87 @@ class TicketingSync
         return true;
     }
 
+    /** Fills the ONT SN of every FiberMap customer that has a device in Ticketing; returns how many changed. */
+    public function applySerials(): int
+    {
+        $filled = 0;
+
+        Customer::withoutGlobalScope('area')
+            ->whereIn('customer_code', TicketingDevice::select('ticketing_customer_id'))
+            ->chunkById(200, function ($customers) use (&$filled) {
+                foreach ($customers as $customer) {
+                    if ($this->applySerialTo($customer)) {
+                        $filled++;
+                    }
+                }
+            });
+
+        return $filled;
+    }
+
+    /**
+     * Sets a customer's ONT SN from Ticketing when it has exactly one installed device and the SN in FiberMap is
+     * empty or one Ticketing says was removed from this customer. Saved without its own log line, like applyTo().
+     */
+    public function applySerialTo(Customer $customer): bool
+    {
+        $serial = $this->serialFor($customer);
+        if ($serial === null) {
+            return false;
+        }
+
+        $customer->ont_sn = mb_substr($serial, 0, 50);
+        ActivityLog::muted(fn () => $customer->save());
+
+        return true;
+    }
+
+    /** The SN Ticketing would put on this customer, or null when it would leave the customer as it is. */
+    public function serialFor(Customer $customer): ?string
+    {
+        if (blank($customer->customer_code)) {
+            return null;
+        }
+
+        $devices = TicketingDevice::where('ticketing_customer_id', (string) $customer->customer_code)->get();
+        $installed = $devices->where('is_installed', true);
+        if ($installed->count() !== 1) {
+            return null;
+        }
+
+        $device = $installed->first();
+        $current = OntSerial::key($customer->ont_sn);
+        if ($current === $device->sn_key) {
+            return null;
+        }
+
+        $swapped = $current !== null && $devices->where('is_installed', false)->contains('sn_key', $current);
+
+        return $current === null || $swapped ? $device->serial_number : null;
+    }
+
+    /** Runs one part of the sync; returns its error message instead of throwing. */
+    private function attempt(callable $part, string $prefix = ''): ?string
+    {
+        try {
+            $part();
+
+            return null;
+        } catch (TicketingApiException $e) {
+            return $prefix.$e->getMessage();
+        } catch (Throwable $e) {
+            report($e);
+
+            return $prefix.'Sinkron gagal: '.$e->getMessage();
+        }
+    }
+
+    /** updated_since for a changed-only pull after the given last-sync moment. */
+    private function since(string $last): string
+    {
+        return Carbon::parse($last)->subMinutes(self::OVERLAP_MINUTES)->setTimezone(self::TICKETING_TZ)->format('Y-m-d\TH:i:s');
+    }
+
     /** Saves one API record into ticketing_customers; malformed records are skipped. */
     private function store(array $record, TicketingSyncRun $run): void
     {
@@ -143,6 +243,38 @@ class TicketingSync
 
         $copy->synced_at = now();
         $copy->save();
+    }
+
+    /** Saves one device record into ticketing_devices, keyed by its SN; malformed records are skipped. */
+    private function storeDevice(array $record): void
+    {
+        $serial = $this->text($record['serial_number'] ?? null, 100);
+        $key = OntSerial::key($serial);
+        if ($key === null) {
+            return;
+        }
+
+        $customer = is_array($record['customer'] ?? null) ? $record['customer'] : [];
+        $item = is_array($record['item'] ?? null) ? $record['item'] : [];
+        $installed = $record['is_installed'] ?? true;
+
+        $device = TicketingDevice::firstOrNew(['sn_key' => $key]);
+        $device->fill([
+            'serial_number' => $serial,
+            'mac' => $this->text($record['mac'] ?? null, 30),
+            'item_code' => $this->text($item['code'] ?? null, 50),
+            'item_name' => $this->text($item['name'] ?? null, 255),
+            'ticketing_customer_id' => $this->text($customer['id'] ?? null, 50),
+            'is_installed' => is_bool($installed) ? $installed : (bool) $installed,
+            'installed_at' => $this->time($record['installed_at'] ?? null),
+            'technician' => $this->text($record['technician'] ?? null, 255),
+            'ticket_number' => $this->text($record['ticket_number'] ?? null, 30),
+            'removed_at' => $this->time($record['removed_at'] ?? null),
+            'removed_reason' => $this->text($record['removed_reason'] ?? null, 255),
+            'remote_updated_at' => $this->time($record['updated_at'] ?? null),
+            'synced_at' => now(),
+        ]);
+        $device->save();
     }
 
     private function text(mixed $value, int $max): ?string

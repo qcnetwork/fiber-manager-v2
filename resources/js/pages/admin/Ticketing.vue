@@ -10,7 +10,7 @@ import { watchDebounced } from '@vueuse/core';
 import { ChevronLeft, ChevronRight, ExternalLink, Link2, LoaderCircle, RefreshCw, TriangleAlert, X } from '@lucide/vue';
 import { computed, nextTick, ref } from 'vue';
 
-type Tab = 'belum-tertaut' | 'beda-lokasi' | 'beda-odp' | 'belum-dipasang';
+type Tab = 'belum-tertaut' | 'beda-lokasi' | 'beda-odp' | 'beda-sn' | 'belum-dipasang';
 
 interface Run {
     mode: 'penuh' | 'berubah';
@@ -18,6 +18,8 @@ interface Run {
     created: number;
     changed: number;
     customers_updated: number;
+    devices_fetched: number;
+    serials_filled: number;
     error: string | null;
     started_at: string;
     finished_at: string | null;
@@ -54,6 +56,16 @@ interface LocationRow {
     ticketing_lng: number;
     distance_m: number;
 }
+interface SerialRow {
+    id: number;
+    name: string;
+    customer_code: string;
+    ont_sn: string | null;
+    odp: string | null;
+    port: number | null;
+    reason: 'beda' | 'banyak';
+    devices: { serial_number: string; item_name: string | null; installed_at: string | null }[];
+}
 interface NetworkRow {
     id: number;
     name: string;
@@ -68,11 +80,11 @@ const props = defineProps<{
     configured: boolean;
     lastRun: Run | null;
     lastSuccess: Run | null;
-    summary: { ticketing: number; customers: number; linked: number; unlinked: number; not_installed: number };
+    summary: { ticketing: number; customers: number; linked: number; unlinked: number; not_installed: number; devices: number };
     tab: Tab;
     filters: { q: string | null };
     tolerance: number;
-    rows: Page<UnlinkedRow | LocationRow | NetworkRow | TicketingCustomer>;
+    rows: Page<UnlinkedRow | LocationRow | NetworkRow | SerialRow | TicketingCustomer>;
 }>();
 
 const breadcrumbs: BreadcrumbItem[] = [{ title: 'Integrasi Ticketing', href: '/admin/ticketing' }];
@@ -83,6 +95,7 @@ const tabs = computed<{ key: Tab; label: string; count?: number }[]>(() => [
     { key: 'belum-tertaut', label: 'Belum tertaut', count: props.summary.unlinked },
     { key: 'beda-lokasi', label: 'Beda lokasi' },
     { key: 'beda-odp', label: 'Beda ODP/port' },
+    { key: 'beda-sn', label: 'Beda SN ONT' },
     { key: 'belum-dipasang', label: 'Belum dipasang di FiberMap', count: props.summary.not_installed },
 ]);
 
@@ -135,6 +148,7 @@ function confirmLink() {
 // ---- Display
 const formatTime = (iso: string) =>
     new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const formatDate = (date: string) => new Date(date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 const mapsUrl = (lat: number, lng: number) => `https://www.google.com/maps?q=${lat},${lng}`;
 const formatDistance = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1).replace('.', ',')} km` : `${m} m`);
 const differs = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim().toLowerCase() !== (b ?? '').trim().toLowerCase();
@@ -149,7 +163,7 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                 <div>
                     <h1 class="text-lg font-semibold">Integrasi Ticketing</h1>
                     <p class="text-sm text-muted-foreground">
-                        Nama, WA dan alamat pelanggan diambil dari Ticketing tiap 10 menit. ODP, port dan lokasi tetap mengikuti FiberMap.
+                        Nama, WA, alamat dan SN ONT pelanggan diambil dari Ticketing tiap 10 menit. ODP, port dan lokasi tetap mengikuti FiberMap.
                     </p>
                 </div>
                 <div class="flex gap-2">
@@ -187,11 +201,8 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                         <div class="text-xs text-muted-foreground">Sinkron berhasil terakhir</div>
                         <div class="text-base font-semibold">{{ lastSuccess ? formatTime(lastSuccess.started_at) : 'Belum pernah' }}</div>
                         <div v-if="lastSuccess" class="text-xs text-muted-foreground">
-                            {{ lastSuccess.mode }} · {{ lastSuccess.fetched }} diambil · {{ lastSuccess.customers_updated }} diperbarui<template
-                                v-if="lastSuccess.by"
-                            >
-                                · oleh {{ lastSuccess.by }}</template
-                            >
+                            {{ lastSuccess.mode }} · {{ lastSuccess.fetched }} diambil · {{ lastSuccess.customers_updated }} diperbarui ·
+                            {{ lastSuccess.serials_filled }} SN diisi<template v-if="lastSuccess.by"> · oleh {{ lastSuccess.by }}</template>
                         </div>
                     </CardContent></Card
                 >
@@ -250,6 +261,11 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                 >
                 <template v-else-if="tab === 'beda-odp'"
                     >ODP/port di Ticketing tidak sama dengan FiberMap. FiberMap acuannya; betulkan data di Ticketing.</template
+                >
+                <template v-else-if="tab === 'beda-sn'"
+                    >SN ONT diambil dari perangkat yang tercatat terpasang di Ticketing ({{ summary.devices }} perangkat), hanya untuk SN yang kosong
+                    atau modem yang sudah diganti. Di sini SN di FiberMap tidak dikenal Ticketing, atau Ticketing mencatat lebih dari satu perangkat;
+                    SN FiberMap tidak diubah, betulkan di aplikasi yang salah.</template
                 >
                 <template v-else>Pelanggan Ticketing yang belum ada di FiberMap. Mereka bisa dipilih saat mengisi port ODP di peta.</template>
             </p>
@@ -323,7 +339,9 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                                 </tr>
                             </tbody>
                         </table>
-                        <p class="text-xs text-muted-foreground">Port, ODP, lokasi, paket dan ONT SN di FiberMap tidak berubah.</p>
+                        <p class="text-xs text-muted-foreground">
+                            Port, ODP, lokasi dan paket di FiberMap tidak berubah. SN ONT diisi dari Ticketing hanya kalau masih kosong.
+                        </p>
                         <p v-if="pageErrors.ticketing_id" class="text-sm text-red-600">{{ pageErrors.ticketing_id }}</p>
                         <div class="flex gap-2">
                             <Button @click="confirmLink"><Link2 class="size-4" /> Tautkan</Button>
@@ -355,6 +373,11 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                                 <th class="px-4 py-2 font-medium">Pelanggan</th>
                                 <th class="px-4 py-2 font-medium">FiberMap (acuan)</th>
                                 <th class="px-4 py-2 font-medium">Ticketing</th>
+                            </tr>
+                            <tr v-else-if="tab === 'beda-sn'">
+                                <th class="px-4 py-2 font-medium">Pelanggan</th>
+                                <th class="px-4 py-2 font-medium">SN di FiberMap</th>
+                                <th class="px-4 py-2 font-medium">Terpasang menurut Ticketing</th>
                             </tr>
                             <tr v-else>
                                 <th class="px-4 py-2 font-medium">Pelanggan Ticketing</th>
@@ -448,6 +471,27 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                                     </td>
                                     <td class="px-4 py-2 text-amber-700 sm:whitespace-nowrap dark:text-amber-300">
                                         {{ r.ticketing_odp ? `${r.ticketing_odp} · port ${r.ticketing_port ?? '?'}` : 'Kosong' }}
+                                    </td>
+                                </tr>
+                            </template>
+                            <template v-else-if="tab === 'beda-sn'">
+                                <tr v-for="r in rows.data as SerialRow[]" :key="r.id">
+                                    <td class="px-4 py-2 wrap-anywhere">
+                                        <div class="font-medium">{{ r.name }}</div>
+                                        <div class="text-xs text-muted-foreground">
+                                            {{ r.customer_code }}<template v-if="r.odp"> · {{ r.odp }} port {{ r.port }}</template>
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-2 font-mono text-xs wrap-anywhere">{{ r.ont_sn ?? 'Kosong' }}</td>
+                                    <td class="px-4 py-2 text-amber-700 dark:text-amber-300">
+                                        <div v-for="d in r.devices" :key="d.serial_number" class="wrap-anywhere">
+                                            <span class="font-mono text-xs">{{ d.serial_number }}</span>
+                                            <span class="text-xs text-muted-foreground"
+                                                >{{ d.item_name ? ` · ${d.item_name}` : ''
+                                                }}{{ d.installed_at ? ` · dipasang ${formatDate(d.installed_at)}` : '' }}</span
+                                            >
+                                        </div>
+                                        <div v-if="r.reason === 'banyak'" class="text-xs">Lebih dari satu perangkat terpasang</div>
                                     </td>
                                 </tr>
                             </template>

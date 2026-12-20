@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-/** One pull of customers from the Ticketing API; user is who pressed "Sinkron sekarang" (null = scheduler). */
+/** One pull of customers and SN devices from the Ticketing API; user is who pressed "Sinkron sekarang" (null = scheduler). */
 class TicketingSyncRun extends Model
 {
     public const MODE_FULL = 'penuh';
@@ -13,7 +13,8 @@ class TicketingSyncRun extends Model
     public const MODE_CHANGED = 'berubah';
 
     protected $fillable = [
-        'user_id', 'mode', 'started_at', 'finished_at', 'fetched', 'created', 'changed', 'customers_updated', 'error',
+        'user_id', 'mode', 'started_at', 'finished_at', 'fetched', 'created', 'changed', 'customers_updated',
+        'devices_fetched', 'serials_filled', 'error',
     ];
 
     protected function casts(): array
