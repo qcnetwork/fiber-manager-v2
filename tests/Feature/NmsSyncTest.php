@@ -13,6 +13,7 @@ use App\Models\Olt;
 use App\Models\Onu;
 use App\Models\OnuEvent;
 use App\Models\Setting;
+use App\Models\TicketingCustomer;
 use App\Models\TicketingDevice;
 use App\Models\User;
 use App\Services\NmsSync;
@@ -322,5 +323,99 @@ class NmsSyncTest extends TestCase
         $this->artisan('nms:sinkron --if-configured')->assertSuccessful();
         $this->artisan('nms:sinkron')->assertFailed();
         $this->actingAs($this->user(Role::Teknisi, $this->area))->getJson('/monitoring/onus')->assertJsonPath('configured', false);
+    }
+
+    public function test_onus_matching_a_ticketing_customer_by_name_become_customers_on_the_map()
+    {
+        $ticketing = fn (string $id, string $name, ?float $lat = -6.98) => TicketingCustomer::create([
+            'ticketing_id' => $id, 'name' => $name, 'phone' => '0812', 'address' => 'Jl. Melati', 'lat' => $lat, 'lng' => $lat ? 109.63 : null,
+        ]);
+        $ticketing('2025.01', 'Eko Prasetyo Gandarum');
+        $ticketing('2025.02', 'Sari Sawangan', null); // no location
+        $ticketing('2025.03', 'Budi Kembar');
+        $ticketing('2025.04', 'Budi Kembar'); // two Ticketing customers: ambiguous
+        $ticketing('2025.05', 'Dewi Dua Onu'); // carried by two ONUs: ambiguous
+        $ticketing('2025.06', 'Fajar Sudah Ada');
+        $existing = Customer::create(['area_id' => $this->area->id, 'customer_code' => '2025.06', 'name' => 'Fajar Sudah Ada']);
+        $this->fakeNms([
+            $this->onu(['onu_id' => 1, 'serial_number' => 'ZTEGAAAAAAA1', 'name' => '1/2/13:1 EkoPrasetyoGandarum']),
+            $this->onu(['onu_id' => 2, 'serial_number' => 'ZTEGAAAAAAA2', 'name' => 'sari sawangan']),
+            $this->onu(['onu_id' => 3, 'serial_number' => 'ZTEGAAAAAAA3', 'name' => 'Budi Kembar']),
+            $this->onu(['onu_id' => 4, 'serial_number' => 'ZTEGAAAAAAA4', 'name' => 'Dewi Dua Onu']),
+            $this->onu(['onu_id' => 5, 'serial_number' => 'ZTEGAAAAAAA5', 'name' => 'dewiduaonu']),
+            $this->onu(['onu_id' => 6, 'serial_number' => 'ZTEGAAAAAAA6', 'name' => 'Fajar Sudah Ada', 'status' => 'Dying Gasp', 'status_code' => 5]),
+        ], [
+            // The next pull: the new customer now matches by its SN, nothing is added twice.
+            $this->onu(['onu_id' => 1, 'serial_number' => 'ZTEGAAAAAAA1', 'name' => '1/2/13:1 EkoPrasetyoGandarum']),
+        ]);
+
+        $result = app(NmsSync::class)->run();
+
+        $this->assertSame([1, 2], [$result['customers_added'], $result['matched']]);
+        $added = Customer::where('customer_code', '2025.01')->firstOrFail();
+        $this->assertSame(
+            [$this->area->id, 'Eko Prasetyo Gandarum', '0812', 'ZTEGAAAAAAA1', -6.98, 109.63, null],
+            [$added->area_id, $added->name, $added->phone, $added->ont_sn, $added->lat, $added->lng, $added->port],
+        );
+        $this->assertSame([$added->id, 'tiket'], [Onu::where('onu_number', 1)->value('customer_id'), Onu::where('onu_number', 1)->value('matched_by')]);
+        // An existing customer with the same code is linked and gets the SN; long-dead ONUs are included.
+        $this->assertSame([$existing->id, 'tiket'], [Onu::where('onu_number', 6)->value('customer_id'), Onu::where('onu_number', 6)->value('matched_by')]);
+        $this->assertSame('ZTEGAAAAAAA6', $existing->fresh()->ont_sn);
+        $this->assertSame(0, Onu::whereIn('onu_number', [2, 3, 4, 5])->whereNotNull('customer_id')->count());
+        $this->assertSame(2, Customer::count());
+
+        $again = app(NmsSync::class)->run();
+        $this->assertSame([0, 1], [$again['customers_added'], $again['matched']]);
+        $this->assertSame('sn', Onu::where('onu_number', 1)->value('matched_by'));
+        $this->assertSame(2, Customer::count());
+
+        // The new customer is a normal map customer, without an ODP yet.
+        $this->actingAs($this->user(Role::Helpdesk))->getJson('/map/customers?bbox=109,-7.5,110,-6.5')
+            ->assertJsonFragment(['customer_code' => '2025.01', 'odp_latlng' => null]);
+    }
+
+    public function test_a_hiccup_keeps_the_start_of_an_outage()
+    {
+        $los = ['status' => 'LOS', 'status_code' => 2];
+        $offline = ['status' => 'Offline', 'status_code' => 7];
+        $online = ['status' => 'Online', 'status_code' => 4];
+        $this->fakeNms(
+            // ONU 1 is LOS from before FiberMap watched it; ONU 2 is online.
+            [$this->onu(['onu_id' => 1, ...$los]), $this->onu(['onu_id' => 2, ...$online])],
+            // The NMS hiccups: everything shows Offline / Online for a few minutes.
+            [$this->onu(['onu_id' => 1, ...$offline]), $this->onu(['onu_id' => 2, ...$offline])],
+            [$this->onu(['onu_id' => 1, ...$online]), $this->onu(['onu_id' => 2, ...$online])],
+            [$this->onu(['onu_id' => 1, ...$los]), $this->onu(['onu_id' => 2, ...$los])],
+            // ONU 2 comes back for good and drops again much later: a new outage.
+            [$this->onu(['onu_id' => 1, ...$los]), $this->onu(['onu_id' => 2, ...$online])],
+            [$this->onu(['onu_id' => 1, ...$los]), $this->onu(['onu_id' => 2, ...$los])],
+        );
+        $sync = app(NmsSync::class);
+        $changedAt = fn (int $n) => Onu::where('onu_number', $n)->first()->status_changed_at;
+
+        $sync->run();
+        $this->travel(2)->minutes();
+        $sync->run();
+        $this->assertNull($changedAt(1)); // LOS → Offline: the same outage, start still unknown
+        $offlineAt = $changedAt(2);
+        $this->assertNotNull($offlineAt);
+
+        $this->travel(2)->minutes();
+        $sync->run();
+        $this->travel(2)->minutes();
+        $sync->run();
+        // Back down after 2 minutes Online: the earlier outage goes on.
+        $this->assertNull($changedAt(1));
+        $this->assertTrue($changedAt(2)->equalTo($offlineAt));
+        $this->assertSame(2, Onu::where('onu_number', 1)->value('status_code'));
+
+        $this->travel(2)->minutes();
+        $sync->run();
+        $this->travel(30)->minutes();
+        $sync->run();
+        $this->assertTrue($changedAt(2)->gt($offlineAt->copy()->addMinutes(30)));
+        $this->assertNull($changedAt(1));
+        // Every move is still recorded.
+        $this->assertSame(3, OnuEvent::where('onu_id', Onu::where('onu_number', 1)->value('id'))->count());
     }
 }

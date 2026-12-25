@@ -1,0 +1,370 @@
+openapi: 3.1.0
+info:
+  title: Provolt External API
+  version: 1.0.0
+  description: |
+    Read-only API plus single-ONU refresh, and `onu.status_changed` webhook, for external apps.
+    Human guide (Indonesian): external-api.md
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://{host}/api/ext/v1
+    variables:
+      host:
+        default: host-provolt
+security:
+  - ApiKeyAuth: []
+tags:
+  - name: ext
+    description: External API
+paths:
+  /olts:
+    get:
+      operationId: listOLTs
+      summary: List OLTs (no credentials or IP)
+      tags: [ext]
+      responses:
+        '200':
+          description: OLT list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExtOLT' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /onus:
+    get:
+      operationId: listONUs
+      summary: List ONUs from cache
+      tags: [ext]
+      parameters:
+        - { name: olt_id, in: query, schema: { type: integer } }
+        - name: pon_port
+          in: query
+          description: Dash form, e.g. 1-2-13
+          schema: { type: string, pattern: '^\d+-\d+-\d+$' }
+        - name: status
+          in: query
+          description: Status label, case-insensitive (e.g. los)
+          schema: { type: string }
+        - name: sn
+          in: query
+          description: Serial number, case-insensitive, spaces ignored
+          schema: { type: string }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - name: limit
+          in: query
+          description: Outside 1-500 falls back to 100
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        '200':
+          description: Page of ONUs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, total, limit, page]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExtONU' }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  page: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /onus/lookup:
+    get:
+      operationId: lookupONU
+      summary: Find an ONU by serial number, then PPPoE username
+      description: '`sn` is tried first, then `pppoe`. Exact match, case-insensitive. PPPoE lookup depends on PPPoE sync.'
+      tags: [ext]
+      parameters:
+        - { name: sn, in: query, schema: { type: string } }
+        - { name: pppoe, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: Match
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [matched_by, data]
+                properties:
+                  matched_by: { type: string, enum: [sn, pppoe] }
+                  data: { $ref: '#/components/schemas/ExtONU' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /olts/{olt_id}/onus/{pon_port}/{onu_id}:
+    get:
+      operationId: getONU
+      summary: ONU detail (cache only)
+      tags: [ext]
+      parameters:
+        - { $ref: '#/components/parameters/OltId' }
+        - { $ref: '#/components/parameters/PonPort' }
+        - { $ref: '#/components/parameters/OnuId' }
+      responses:
+        '200':
+          description: ONU detail
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/ExtONUDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /olts/{olt_id}/onus/{pon_port}/{onu_id}/refresh:
+    post:
+      operationId: refreshONU
+      summary: Live-read one ONU via SNMP
+      description: |
+        10s result cache (`cached: true`). On SNMP failure returns 200 with last cached data,
+        `stale: true`, `error: olt_unreachable`. Separate limit, default 20/min per key.
+      tags: [ext]
+      parameters:
+        - { $ref: '#/components/parameters/OltId' }
+        - { $ref: '#/components/parameters/PonPort' }
+        - { $ref: '#/components/parameters/OnuId' }
+      responses:
+        '200':
+          description: Refresh result (flat, no `data` wrapper)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RefreshResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+webhooks:
+  onu.status_changed:
+    post:
+      operationId: webhookOnuStatusChanged
+      summary: Stable ONU status change(s), one request per round per key (max 500 events)
+      description: |
+        Verify `X-Provolt-Signature` = `sha256=` + hex HMAC-SHA256(secret, timestamp + "." + raw body).
+        Reject timestamps more than 5 minutes off. Respond 2xx within 5s (3xx is not followed and counts as failure). Retries after 10s, 60s, 5m. Be idempotent on `id`.
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/XProvoltEvent' }
+        - { $ref: '#/components/parameters/XProvoltDelivery' }
+        - { $ref: '#/components/parameters/XProvoltTimestamp' }
+        - { $ref: '#/components/parameters/XProvoltSignature' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookPayload' }
+      responses:
+        '200': { description: Accepted (any 2xx) }
+  ping:
+    post:
+      operationId: webhookPing
+      summary: Test delivery from the admin Test webhook action (events empty, no retry)
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/XProvoltEvent' }
+        - { $ref: '#/components/parameters/XProvoltDelivery' }
+        - { $ref: '#/components/parameters/XProvoltTimestamp' }
+        - { $ref: '#/components/parameters/XProvoltSignature' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookPayload' }
+      responses:
+        '200': { description: Accepted (any 2xx) }
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Header only. A key in the query string is rejected with 401 invalid_api_key.
+  parameters:
+    OltId:
+      name: olt_id
+      in: path
+      required: true
+      schema: { type: integer }
+    PonPort:
+      name: pon_port
+      in: path
+      required: true
+      description: Dash form of 1/2/13
+      schema: { type: string, pattern: '^\d+-\d+-\d+$', examples: ['1-2-13'] }
+    OnuId:
+      name: onu_id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    XProvoltEvent:
+      name: X-Provolt-Event
+      in: header
+      required: true
+      schema: { type: string, enum: [onu.status_changed, ping] }
+    XProvoltDelivery:
+      name: X-Provolt-Delivery
+      in: header
+      required: true
+      description: Same as body `id`
+      schema: { type: string }
+    XProvoltTimestamp:
+      name: X-Provolt-Timestamp
+      in: header
+      required: true
+      description: Unix seconds
+      schema: { type: string }
+    XProvoltSignature:
+      name: X-Provolt-Signature
+      in: header
+      required: true
+      schema: { type: string, examples: ['sha256=afb0b7e5925a93b2d22ea48c9bc20c0af6cebb5ed1299f7776b4cdce3cffefeb'] }
+  responses:
+    BadRequest:
+      description: bad_request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: invalid_api_key or revoked_api_key
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: not_found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: rate_limited
+      headers:
+        Retry-After:
+          schema: { type: integer, examples: [60] }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    InternalError:
+      description: internal_error (e.g. database unavailable during API key check); safe to retry
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [invalid_api_key, revoked_api_key, bad_request, not_found, rate_limited, internal_error]
+            message: { type: string }
+    ExtOLT:
+      type: object
+      required: [id, name, model, online, onu_count, watcher]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        model: { type: string }
+        online: { type: boolean, description: ONU cache exists for this OLT }
+        onu_count: { type: integer }
+        watcher:
+          type: string
+          enum: [active, degraded, unsupported]
+          description: degraded = supported but no accepted status poll within 3x the poll interval; webhooks may be delayed or missed
+    ExtONU:
+      type: object
+      required: [olt_id, olt_name, pon_type, pon_port, onu_id, serial_number, pppoe_username, name, status, status_code, rx_power, tx_power, updated_at]
+      properties:
+        olt_id: { type: integer }
+        olt_name: { type: string }
+        pon_type: { type: string, enum: [gpon] }
+        pon_port: { type: string, examples: ['1/2/13'] }
+        onu_id: { type: integer }
+        serial_number: { type: string }
+        pppoe_username: { type: string, description: Empty in the /onus list }
+        name: { type: string }
+        status: { type: string, enum: [Logging, LOS, Sync, Online, Dying Gasp, Auth Failed, Offline, Unknown] }
+        status_code:
+          type: integer
+          description: 1 Logging and 3 Sync are transitional (no webhook). Telnet-fallback data may show status Offline with status_code 2 (LOS); prefer status_code for automation.
+        rx_power: { type: number }
+        tx_power: { type: number }
+        updated_at: { type: string, description: Last global poll time (RFC3339 UTC) or empty }
+    ExtONUDetail:
+      allOf:
+        - $ref: '#/components/schemas/ExtONU'
+        - type: object
+          required: [olt_rx_power, onu_rx_power, last_online, last_offline, offline_reason, uptime, onu_type]
+          properties:
+            olt_rx_power: { type: number }
+            onu_rx_power: { type: number }
+            last_online: { type: string }
+            last_offline: { type: string }
+            offline_reason: { type: string }
+            uptime: { type: string }
+            onu_type: { type: string }
+    RefreshResult:
+      allOf:
+        - $ref: '#/components/schemas/ExtONU'
+        - type: object
+          required: [cached, stale]
+          properties:
+            cached: { type: boolean, description: Result reused within 10s }
+            stale: { type: boolean, description: Live read failed and data is last cache }
+            error: { type: string, enum: [olt_unreachable], description: Present only on failure }
+    StatusPoint:
+      type: object
+      required: [status, status_code]
+      properties:
+        status: { type: string }
+        status_code: { type: integer }
+    StatusEvent:
+      type: object
+      required: [olt_id, olt_name, pon_type, pon_port, onu_id, serial_number, pppoe_username, name, from, to, rx_power, detected_at, source]
+      properties:
+        olt_id: { type: integer }
+        olt_name: { type: string }
+        pon_type: { type: string, enum: [gpon] }
+        pon_port: { type: string, examples: ['1/2/13'] }
+        onu_id: { type: integer }
+        serial_number: { type: string }
+        pppoe_username: { type: string }
+        name: { type: string }
+        from: { $ref: '#/components/schemas/StatusPoint' }
+        to: { $ref: '#/components/schemas/StatusPoint' }
+        rx_power: { type: number, description: 'From last cache, may be stale on LOS' }
+        detected_at: { type: string }
+        source: { type: string, enum: [watcher, refresh] }
+    WebhookPayload:
+      type: object
+      required: [id, type, created_at, events]
+      properties:
+        id: { type: string, description: 'evt_<uuid>, use for idempotency' }
+        type: { type: string, enum: [onu.status_changed, ping] }
+        created_at: { type: string }
+        events:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/StatusEvent' }

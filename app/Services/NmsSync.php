@@ -12,6 +12,7 @@ use App\Models\OnuEvent;
 use App\Models\Setting;
 use App\Models\TicketingDevice;
 use App\Support\OntSerial;
+use App\Support\PersonName;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -22,6 +23,9 @@ use Throwable;
  *   1. sn: the customer's ONT SN in FiberMap,
  *   2. perangkat: the SN Ticketing records at the customer (ticketing_devices, customer_code = Ticketing id),
  *   3. nama: a customer named "1/1/5:13 Name" on the FiberMap OLT mapped to the ONU's OLT; its empty ONT SN is filled.
+ *   4. tiket: after the pull, an ONU still without a customer whose name matches exactly one Ticketing customer with a
+ *      location (and no other ONU carries that name) becomes a FiberMap customer, without an ODP port yet: code =
+ *      Ticketing id, name/phone/address/location from Ticketing, ONT SN from the NMS. From then on it matches by SN.
  * ONUs that disappear from an OLT that was read in full are deleted with their events (unless the OLT returned none).
  */
 class NmsSync
@@ -57,11 +61,11 @@ class NmsSync
     /**
      * One full pull. Returns counts; a failure is kept in settings (shown on the Monitoring page) and returned as `error`.
      *
-     * @return array{olts: int, onus: int, events: int, matched: int, serials_filled: int, error: ?string}
+     * @return array{olts: int, onus: int, events: int, matched: int, serials_filled: int, customers_added: int, error: ?string}
      */
     public function run(): array
     {
-        $result = ['olts' => 0, 'onus' => 0, 'events' => 0, 'matched' => 0, 'serials_filled' => 0, 'error' => null];
+        $result = ['olts' => 0, 'onus' => 0, 'events' => 0, 'matched' => 0, 'serials_filled' => 0, 'customers_added' => 0, 'error' => null];
         $started = now();
         Setting::put(self::LAST_ATTEMPT_KEY, $started->toIso8601String());
 
@@ -76,6 +80,9 @@ class NmsSync
                     $result[$key] += $n;
                 }
             }
+            [$added, $linked] = $this->addTicketingCustomers($started);
+            $result['customers_added'] = $added;
+            $result['matched'] += $added + $linked;
 
             Setting::put(self::LAST_SYNC_KEY, $started->toIso8601String());
             // Webhook delivery ids only matter while Provolt may still retry them.
@@ -118,7 +125,7 @@ class NmsSync
 
         if (Onu::isStable($code) && $onu->stable_code !== $code) {
             if ($onu->stable_code !== null) {
-                $onu->status_changed_at = $now;
+                $onu->moveStatus($onu->stable_code, $code, $now);
                 OnuEvent::create([
                     'onu_id' => $onu->id, 'from_code' => $onu->stable_code, 'to_code' => $code,
                     'rx_power' => $onu->rx_power, 'source' => $source, 'detected_at' => $now,
@@ -243,7 +250,7 @@ class NmsSync
         $counts = ['onus' => 0, 'events' => 0, 'matched' => 0, 'serials_filled' => 0];
 
         $existing = Onu::where('nms_olt_id', $oltId)
-            ->get(['id', 'pon_port', 'onu_number', 'stable_code', 'status_changed_at'])
+            ->get(['id', 'pon_port', 'onu_number', 'stable_code', 'status_changed_at', 'previous_code', 'previous_changed_at'])
             // A base collection: Eloquent's only() would filter by model id, not by these "port|onu" keys.
             ->toBase()
             ->keyBy(fn (Onu $o) => "{$o->pon_port}|{$o->onu_number}");
@@ -274,10 +281,9 @@ class NmsSync
 
             $old = $existing->get($key);
             $stable = $old?->stable_code;
-            $changedAt = $old?->status_changed_at;
             if (Onu::isStable($code) && $stable !== $code) {
                 if ($old && $stable !== null) {
-                    $changedAt = $started;
+                    $old->moveStatus($stable, $code, $started);
                     $events[] = ['onu_id' => $old->id, 'from_code' => $stable, 'to_code' => $code, 'rx_power' => $rx];
                 }
                 $stable = $code;
@@ -294,7 +300,9 @@ class NmsSync
                 'status' => Onu::statusLabel($code),
                 'status_code' => $code,
                 'stable_code' => $stable,
-                'status_changed_at' => $changedAt,
+                'status_changed_at' => $old?->status_changed_at,
+                'previous_code' => $old?->previous_code,
+                'previous_changed_at' => $old?->previous_changed_at,
                 'rx_power' => $rx,
                 'tx_power' => $this->power($record['tx_power'] ?? null),
                 'customer_id' => $customer['id'] ?? null,
@@ -337,6 +345,100 @@ class NmsSync
         $counts['events'] = count($events);
 
         return $counts;
+    }
+
+    /**
+     * Step 4 (tiket): ONUs left without a customer are matched by name to Ticketing customers that have a location.
+     * Both sides must be unambiguous: a name on two ONUs, or on two Ticketing customers, matches nothing. A Ticketing
+     * customer already in FiberMap (same code) is linked, its empty ONT SN filled; any other becomes a new FiberMap
+     * customer in the ONU's area, without an ODP port. ONUs with no SN or no known area are left alone.
+     *
+     * @return array{0: int, 1: int} customers added, ONUs linked to an existing customer
+     */
+    private function addTicketingCustomers(Carbon $now): array
+    {
+        $onus = Onu::whereNull('customer_id')->whereNotNull('sn_key')->whereNotNull('area_id')->whereNotNull('name')
+            ->get(['id', 'name', 'serial_number', 'area_id']);
+        if ($onus->isEmpty()) {
+            return [0, 0];
+        }
+
+        $onuNames = Onu::whereNotNull('name')->pluck('name')->map(fn ($n) => PersonName::key($n))->filter()->countBy();
+        $ticketing = [];
+        $ticketingNames = [];
+        foreach (DB::table('ticketing_customers')->get(['ticketing_id', 'name', 'phone', 'address', 'lat', 'lng']) as $t) {
+            if ($key = PersonName::key($t->name)) {
+                $ticketingNames[$key] = ($ticketingNames[$key] ?? 0) + 1;
+                $ticketing[$key] = $t;
+            }
+        }
+
+        $matches = [];
+        foreach ($onus as $onu) {
+            $key = PersonName::key($onu->name);
+            $t = $key !== null ? ($ticketing[$key] ?? null) : null;
+            if ($t && $ticketingNames[$key] === 1 && ($onuNames[$key] ?? 0) === 1 && $t->lat !== null && $t->lng !== null) {
+                $matches[(string) $t->ticketing_id] = [$onu, $t];
+            }
+        }
+        if ($matches === []) {
+            return [0, 0];
+        }
+
+        $existing = Customer::withoutGlobalScope('area')->whereIn('customer_code', array_map('strval', array_keys($matches)))
+            ->get(['id', 'area_id', 'customer_code', 'ont_sn'])->keyBy('customer_code');
+        $taken = Onu::whereIn('customer_id', $existing->pluck('id'))->pluck('customer_id')->flip();
+
+        $added = 0;
+        $linked = 0;
+        DB::transaction(function () use ($matches, $existing, $taken, $now, &$added, &$linked) {
+            $new = [];
+            foreach ($matches as $code => [$onu, $t]) {
+                $customer = $existing->get($code);
+                if ($customer) {
+                    // Already in FiberMap and watched through another ONU: leave both as they are.
+                    if (isset($taken[$customer->id])) {
+                        continue;
+                    }
+                    if (blank($customer->ont_sn)) {
+                        $customer->ont_sn = mb_substr((string) $onu->serial_number, 0, 50);
+                        ActivityLog::muted(fn () => $customer->save());
+                    }
+                    Onu::whereKey($onu->id)->update(['customer_id' => $customer->id, 'matched_by' => 'tiket', 'area_id' => $customer->area_id]);
+                    $linked++;
+
+                    continue;
+                }
+
+                $new[$code] = [
+                    'area_id' => $onu->area_id,
+                    'customer_code' => mb_substr((string) $code, 0, 50),
+                    'name' => mb_substr((string) $t->name, 0, 255),
+                    'phone' => $t->phone !== null ? mb_substr((string) $t->phone, 0, 30) : null,
+                    'address' => $t->address !== null ? mb_substr((string) $t->address, 0, 255) : null,
+                    'lat' => $t->lat,
+                    'lng' => $t->lng,
+                    'ont_sn' => mb_substr((string) $onu->serial_number, 0, 50),
+                    'status' => 'aktif',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            // Written in bulk, without one activity entry each: the sync result keeps the count.
+            foreach (array_chunk($new, 500, true) as $chunk) {
+                Customer::insert(array_values($chunk));
+                $ids = Customer::withoutGlobalScope('area')->whereIn('customer_code', array_keys($chunk))->pluck('id', 'customer_code');
+                foreach ($chunk as $code => $row) {
+                    if ($id = $ids[$code] ?? null) {
+                        Onu::whereKey($matches[$code][0]->id)->update(['customer_id' => $id, 'matched_by' => 'tiket']);
+                        $added++;
+                    }
+                }
+            }
+        });
+
+        return [$added, $linked];
     }
 
     /**

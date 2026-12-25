@@ -26,8 +26,8 @@ class SyncNms extends Command
 
         $result = $sync->run();
 
-        $this->table(['OLT', 'ONU', 'Perubahan status', 'Tertaut pelanggan', 'SN diisi'], [[
-            $result['olts'], $result['onus'], $result['events'], $result['matched'], $result['serials_filled'],
+        $this->table(['OLT', 'ONU', 'Perubahan status', 'Tertaut pelanggan', 'SN diisi', 'Pelanggan baru'], [[
+            $result['olts'], $result['onus'], $result['events'], $result['matched'], $result['serials_filled'], $result['customers_added'],
         ]]);
 
         if ($result['error']) {

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -47,7 +48,7 @@ class Onu extends Model
     protected $fillable = [
         'nms_olt_id', 'pon_port', 'onu_number', 'serial_number', 'sn_key', 'pppoe_username', 'name', 'status',
         'status_code', 'stable_code', 'status_changed_at', 'rx_power', 'tx_power', 'customer_id', 'matched_by',
-        'area_id', 'polled_at',
+        'area_id', 'polled_at', 'previous_code', 'previous_changed_at',
     ];
 
     protected function casts(): array
@@ -58,6 +59,8 @@ class Onu extends Model
             'rx_power' => 'float',
             'tx_power' => 'float',
             'status_changed_at' => 'datetime',
+            'previous_code' => 'integer',
+            'previous_changed_at' => 'datetime',
             'polled_at' => 'datetime',
         ];
     }
@@ -70,6 +73,43 @@ class Onu extends Model
     public static function isStable(int $code): bool
     {
         return ! in_array($code, self::TRANSITIONAL, true);
+    }
+
+    public static function isDown(?int $code): bool
+    {
+        return in_array($code, self::DOWN, true);
+    }
+
+    /** Back Online for less than this, then down again: a hiccup of the NMS or the OLT, not a new outage. */
+    public const BLIP_MINUTES = 10;
+
+    /**
+     * The new stable status `$to` (from `$from`) is seen at `$at`; sets when the current status began.
+     *   - From one down status to another (LOS → Offline → LOS): the same outage goes on, its start is kept.
+     *   - Down again after less than BLIP_MINUTES Online: the earlier outage goes on, its start comes back
+     *     (null when it was down before FiberMap watched it).
+     *   - Otherwise: it began at `$at`.
+     * The status before is remembered (previous_code / previous_changed_at) for the second rule.
+     */
+    public function moveStatus(int $from, int $to, Carbon $at): void
+    {
+        $changedAt = $this->status_changed_at;
+        $previousCode = $this->previous_code;
+        $previousAt = $this->previous_changed_at;
+
+        $this->previous_code = $from;
+        $this->previous_changed_at = $changedAt;
+
+        if (self::isDown($from) && self::isDown($to)) {
+            return;
+        }
+        if (self::isDown($to) && $from === self::ONLINE && self::isDown($previousCode)
+            && $changedAt !== null && $changedAt->gt($at->copy()->subMinutes(self::BLIP_MINUTES))) {
+            $this->status_changed_at = $previousAt;
+
+            return;
+        }
+        $this->status_changed_at = $at;
     }
 
     public function nmsOlt(): BelongsTo

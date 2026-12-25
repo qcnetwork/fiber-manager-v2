@@ -1,0 +1,20 @@
+endpoint : https://nms.qcnetwork.net/api/ext/v1
+api key : *************
+webhook secret : ************
+
+#ambil daftar OLT
+curl -s -H "X-API-Key: $KEY" $B/olts | jq
+
+#ambil daftar ONU
+curl -s -H "X-API-Key: $KEY" "$B/onus?olt_id=1&limit=5" | jq
+
+#cari ONU berdasarkan SN atau PPPoE
+curl -s -H "X-API-Key: $KEY" "$B/onus/lookup?sn=SN_TEMPEL_SINI" | jq
+curl -s -H "X-API-Key: $KEY" "$B/onus/lookup?pppoe=username_pppoe" | jq
+
+#lihat detail 1 ONU. pon_port ditulis dengan tanda minus, jadi 1/2/13 menjadi 1-2-13:
+curl -s -H "X-API-Key: $KEY" "$B/olts/1/onus/1-2-13/7" | jq
+
+#refresh status live dari OLT
+curl -s -X POST -H "X-API-Key: $KEY" "$B/olts/1/onus/1-2-13/7/refresh" | jq
+Field "stale": false berarti data baru diambil langsung dari OLT. Kalau "cached": true, berarti hasil ini diambil dari cache, karena kurang dari 10 detik sebelumnya sudah ada refresh.

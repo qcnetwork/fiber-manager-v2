@@ -88,6 +88,7 @@ import {
     Diamond,
     Eye,
     EyeOff,
+    ListTree,
     LoaderCircle,
     Maximize,
     Minimize,
@@ -97,7 +98,7 @@ import {
     Spline,
     Ticket,
 } from '@lucide/vue';
-import { useDebounceFn, useDocumentVisibility, useFullscreen, useIntervalFn, useMediaQuery } from '@vueuse/core';
+import { useDebounceFn, useDocumentVisibility, useFullscreen, useIntervalFn, useLocalStorage, useMediaQuery } from '@vueuse/core';
 import { computed, nextTick, onMounted, provide, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -249,6 +250,8 @@ async function loadOnus() {
 useIntervalFn(() => pageVisibility.value === 'visible' && loadOnus(), 60_000);
 watch([monitoring, () => filters.value.area_id, showOnuOld], loadOnus, { immediate: true });
 watch(pageVisibility, (v) => v === 'visible' && loadOnus());
+// The symbol legend starts folded into a small button so it does not cover the map; the choice is remembered per browser.
+const legendOpen = useLocalStorage('fibermap.map.legend_open', false);
 const onuLegend = [
     { label: 'LOS', color: onuStatusColor(2) },
     { label: 'Dying Gasp (listrik)', color: onuStatusColor(5) },
@@ -1394,11 +1397,34 @@ watch([mode, selected], () => (sheetExpanded.value = false));
                         </div>
                     </div>
 
-                    <!-- Legend -->
-                    <div
+                    <!-- Legend: a small button until opened -->
+                    <button
+                        v-if="!legendOpen"
                         v-show="!toolbarHidden"
-                        class="absolute right-2 bottom-6 z-10 hidden space-y-0.5 rounded-2xl map-glass px-3 py-2.5 text-xs @2xl/map:block"
+                        type="button"
+                        title="Tampilkan legenda simbol"
+                        class="absolute right-2 bottom-6 z-10 hidden items-center gap-1.5 rounded-full map-glass px-3 py-2 text-xs font-medium transition active:scale-95 @2xl/map:flex"
+                        @click="legendOpen = true"
                     >
+                        <ListTree class="size-4" />
+                        Legenda
+                        <ChevronUp class="size-3.5 text-muted-foreground" />
+                    </button>
+                    <div
+                        v-else
+                        v-show="!toolbarHidden"
+                        class="absolute right-2 bottom-6 z-10 hidden max-h-[calc(100%-7rem)] space-y-0.5 overflow-y-auto rounded-2xl map-glass px-3 py-2.5 text-xs @2xl/map:block"
+                    >
+                        <button
+                            type="button"
+                            title="Kecilkan legenda"
+                            class="-mx-1 mb-1 flex w-[calc(100%+0.5rem)] items-center gap-1.5 rounded-lg px-1 py-0.5 font-semibold text-muted-foreground hover:text-foreground"
+                            @click="legendOpen = false"
+                        >
+                            <ListTree class="size-3.5" />
+                            <span class="flex-1 text-left">Legenda</span>
+                            <ChevronDown class="size-3.5" />
+                        </button>
                         <template v-if="monitoring">
                             <div class="mb-1 font-semibold">Tiket berjalan</div>
                             <div v-for="(color, kind) in KIND_COLORS" :key="kind">

@@ -209,8 +209,11 @@ Isi minimal:
   BACKUP_MYSQLDUMP=/usr/bin/mysqldump
   # BACKUP_COPY_TO=/mnt/backup-lain/aplikasi-odp
 
-Kemudian buat APP_KEY baru (HANYA saat instalasi pertama):
+Pasang dependensi PHP dulu (membuat folder vendor), BARU buat APP_KEY
+(HANYA saat instalasi pertama). artisan tidak bisa jalan sebelum
+composer install.
 
+  composer install --no-dev --optimize-autoloader
   php artisan key:generate
 
 Lindungi file .env:
@@ -222,8 +225,9 @@ Lindungi file .env:
 7. INSTAL DEPENDENSI DAN BUILD
 ===============================================================================
 
+Dependensi PHP sudah dipasang di bagian 6. Build tampilan:
+
   cd /var/www/aplikasi-odp
-  composer install --no-dev --optimize-autoloader
   npm ci
   npm run build
 

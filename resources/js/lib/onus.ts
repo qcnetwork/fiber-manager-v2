@@ -11,7 +11,7 @@ export interface OnuRow {
     rx_power: number | null;
     tx_power: number | null;
     status_changed_at: string | null;
-    matched_by: 'sn' | 'perangkat' | 'nama' | null;
+    matched_by: 'sn' | 'perangkat' | 'nama' | 'tiket' | null;
     customer: { id: number; name: string; code: string | null } | null;
     odp: { id: number; code: string; port: number } | null;
 }
@@ -113,7 +113,7 @@ export interface OnuPanel {
     rx_power: number | null;
     tx_power: number | null;
     status_changed_at: string | null;
-    matched_by: 'sn' | 'perangkat' | 'nama' | null;
+    matched_by: 'sn' | 'perangkat' | 'nama' | 'tiket' | null;
     updated_at: string | null;
     events: { from: string | null; to: string; to_code: number; at: string }[];
 }
@@ -146,4 +146,5 @@ export const matchLabels: Record<NonNullable<OnuRow['matched_by']>, string> = {
     sn: 'SN di FiberMap',
     perangkat: 'SN di Ticketing',
     nama: 'Nama port:ONU',
+    tiket: 'Nama di Ticketing',
 };
