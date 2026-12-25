@@ -30,8 +30,8 @@ class SyncTicketingCustomers extends Command
 
         $run = $sync->run((bool) $this->option('penuh'));
 
-        $this->table(['Mode', 'Diambil', 'Baru', 'Berubah', 'Pelanggan FiberMap diperbarui', 'SN diambil', 'SN diisi'], [[
-            $run->mode, $run->fetched, $run->created, $run->changed, $run->customers_updated, $run->devices_fetched, $run->serials_filled,
+        $this->table(['Mode', 'Diambil', 'Baru', 'Berubah', 'Pelanggan FiberMap diperbarui', 'Pelanggan FiberMap baru', 'SN diambil', 'SN diisi'], [[
+            $run->mode, $run->fetched, $run->created, $run->changed, $run->customers_updated, $run->customers_added, $run->devices_fetched, $run->serials_filled,
         ]]);
 
         if ($run->error) {

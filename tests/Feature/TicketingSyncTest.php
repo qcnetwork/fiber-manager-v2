@@ -292,4 +292,34 @@ class TicketingSyncTest extends TestCase
         $this->artisan('ticketing:sinkron')->assertFailed();
         $this->assertSame(0, TicketingSyncRun::count());
     }
+
+    public function test_ticketing_customers_with_a_location_are_added_in_the_area_of_the_nearest_odp()
+    {
+        $this->odp->update(['lat' => -7.05, 'lng' => 109.71]);
+        $far = Odp::factory()->for(Area::factory())->create(['lat' => -6.90, 'lng' => 109.55]);
+        $existing = Customer::create(['area_id' => $this->odp->area_id, 'customer_code' => '202501058', 'name' => 'Rika']);
+        $this->fakeCustomers([
+            $this->record(),
+            $this->record(['id' => '2025.0100', 'name' => 'Dekat ODP Jauh', 'latitude' => -6.901, 'longitude' => 109.552]),
+            $this->record(['id' => '0200', 'name' => 'Dekat ODP-07', 'latitude' => -7.049, 'longitude' => 109.712]),
+            $this->record(['id' => '0300', 'name' => 'Tanpa Lokasi', 'latitude' => null, 'longitude' => null]),
+        ]);
+
+        $run = app(TicketingSync::class)->run();
+
+        $this->assertSame(2, $run->customers_added);
+        $near = Customer::where('customer_code', '0200')->sole();
+        $this->assertSame(
+            [$this->odp->area_id, 'Dekat ODP-07', '6282220000001', 'Makam Dowo', -7.049, 109.712, null, null],
+            [$near->area_id, $near->name, $near->phone, $near->address, $near->lat, $near->lng, $near->ont_sn, $near->port],
+        );
+        $this->assertSame($far->area_id, Customer::where('customer_code', '2025.0100')->value('area_id'));
+        $this->assertFalse(Customer::where('customer_code', '0300')->exists());
+        $this->assertSame(1, Customer::where('customer_code', '202501058')->count());
+        $this->assertSame($existing->id, Customer::where('customer_code', '202501058')->value('id'));
+
+        // Nothing is added twice.
+        $this->assertSame(0, app(TicketingSync::class)->run()->customers_added);
+        $this->assertSame(3, Customer::count());
+    }
 }

@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Exceptions\TicketingApiException;
 use App\Models\ActivityLog;
+use App\Models\Area;
 use App\Models\Customer;
+use App\Models\Odp;
 use App\Models\Setting;
 use App\Models\TicketingCustomer;
 use App\Models\TicketingDevice;
@@ -21,6 +23,11 @@ use Throwable;
  * ONT SN of linked FiberMap customers from them: only an empty one, or one Ticketing says was removed from that
  * customer (the modem was swapped). An SN typed in FiberMap that Ticketing does not know is never overwritten;
  * it is listed on the admin page instead. Network data, package, status and ports are never touched; nothing is deleted.
+ *
+ * Every Ticketing customer with a location that FiberMap does not have yet becomes a FiberMap customer (code =
+ * Ticketing id), without an ODP port, in the area of the nearest ODP. Its ONT SN is filled later by the NMS sync
+ * (name match) or from Ticketing's devices. Ticketing customers without a location are left out: they have no place
+ * on the map and no area.
  */
 class TicketingSync
 {
@@ -58,6 +65,7 @@ class TicketingSync
             'created' => 0,
             'changed' => 0,
             'customers_updated' => 0,
+            'customers_added' => 0,
             'devices_fetched' => 0,
             'serials_filled' => 0,
         ]);
@@ -70,6 +78,7 @@ class TicketingSync
                 $this->store($record, $run);
             }
             $run->customers_updated = $this->applyToCustomers();
+            $run->customers_added = $this->addMissingCustomers();
             Setting::put(self::LAST_SYNC_KEY, $run->started_at->toIso8601String());
         });
 
@@ -111,6 +120,60 @@ class TicketingSync
             });
 
         return $updated;
+    }
+
+    /**
+     * Creates the FiberMap customers that only Ticketing has (those with a location), in the area of the nearest
+     * ODP (or, with no ODP yet, the nearest area centre). Written in bulk without activity entries; returns how many.
+     */
+    public function addMissingCustomers(): int
+    {
+        $places = Odp::withoutGlobalScope('area')->whereNotNull('lat')->get(['area_id', 'lat', 'lng'])
+            ->map(fn ($o) => [(float) $o->lat, (float) $o->lng, (int) $o->area_id])->all();
+        if ($places === []) {
+            $places = Area::whereNotNull('center_lat')->whereNotNull('center_lng')->get(['id', 'center_lat', 'center_lng'])
+                ->map(fn ($a) => [(float) $a->center_lat, (float) $a->center_lng, (int) $a->id])->all();
+        }
+        if ($places === []) {
+            return 0;
+        }
+
+        $added = 0;
+        TicketingCustomer::whereNotNull('lat')->whereNotNull('lng')
+            ->whereNotIn('ticketing_id', Customer::withoutGlobalScope('area')->whereNotNull('customer_code')->select('customer_code'))
+            ->chunkById(500, function ($chunk) use ($places, &$added) {
+                $now = now();
+                $rows = $chunk->map(fn (TicketingCustomer $t) => [
+                    ...$t->masterValues(),
+                    'area_id' => $this->nearestArea($places, (float) $t->lat, (float) $t->lng),
+                    'customer_code' => mb_substr($t->ticketing_id, 0, 50),
+                    'lat' => $t->lat,
+                    'lng' => $t->lng,
+                    'status' => 'aktif',
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ])->all();
+                Customer::insert($rows);
+                $added += count($rows);
+            });
+
+        return $added;
+    }
+
+    /** @param  list<array{0: float, 1: float, 2: int}>  $places  lat, lng, area */
+    private function nearestArea(array $places, float $lat, float $lng): int
+    {
+        $best = null;
+        $bestDistance = INF;
+        $scale = cos(deg2rad($lat)) ** 2;
+        foreach ($places as [$pLat, $pLng, $area]) {
+            $distance = ($pLat - $lat) ** 2 + ($pLng - $lng) ** 2 * $scale;
+            if ($distance < $bestDistance) {
+                [$best, $bestDistance] = [$area, $distance];
+            }
+        }
+
+        return $best;
     }
 
     /** Applies one Ticketing copy to a FiberMap customer; true when something changed. */

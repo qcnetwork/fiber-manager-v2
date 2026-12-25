@@ -94,7 +94,7 @@ class TicketingController extends Controller
 
         return $run->error
             ? back()->with('noticeError', $run->error)
-            : back()->with('notice', "Sinkron selesai: {$run->fetched} diambil, {$run->created} baru, {$run->changed} berubah, {$run->customers_updated} pelanggan FiberMap diperbarui, {$run->serials_filled} SN ONT diisi ({$run->devices_fetched} perangkat diambil).");
+            : back()->with('notice', "Sinkron selesai: {$run->fetched} diambil, {$run->created} baru, {$run->changed} berubah, {$run->customers_updated} pelanggan FiberMap diperbarui, {$run->customers_added} pelanggan FiberMap baru, {$run->serials_filled} SN ONT diisi ({$run->devices_fetched} perangkat diambil).");
     }
 
     /** Links a FiberMap customer to a Ticketing customer: its code becomes the Ticketing id and the master fields follow. */
@@ -272,7 +272,7 @@ class TicketingController extends Controller
     private function runData(?TicketingSyncRun $run): ?array
     {
         return $run ? [
-            ...$run->only('mode', 'fetched', 'created', 'changed', 'customers_updated', 'devices_fetched', 'serials_filled', 'error'),
+            ...$run->only('mode', 'fetched', 'created', 'changed', 'customers_updated', 'customers_added', 'devices_fetched', 'serials_filled', 'error'),
             'started_at' => $run->started_at->toIso8601String(),
             'finished_at' => $run->finished_at?->toIso8601String(),
             'by' => $run->user?->name,

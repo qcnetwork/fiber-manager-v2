@@ -351,13 +351,14 @@ class NmsSync
      * Step 4 (tiket): ONUs left without a customer are matched by name to Ticketing customers that have a location.
      * Both sides must be unambiguous: a name on two ONUs, or on two Ticketing customers, matches nothing. A Ticketing
      * customer already in FiberMap (same code) is linked, its empty ONT SN filled; any other becomes a new FiberMap
-     * customer in the ONU's area, without an ODP port. ONUs with no SN or no known area are left alone.
+     * customer in the ONU's area, without an ODP port. ONUs with no SN are left alone, and one with no known
+     * area (its OLT not mapped) is only linked to a customer that exists already.
      *
      * @return array{0: int, 1: int} customers added, ONUs linked to an existing customer
      */
     private function addTicketingCustomers(Carbon $now): array
     {
-        $onus = Onu::whereNull('customer_id')->whereNotNull('sn_key')->whereNotNull('area_id')->whereNotNull('name')
+        $onus = Onu::whereNull('customer_id')->whereNotNull('sn_key')->whereNotNull('name')
             ->get(['id', 'name', 'serial_number', 'area_id']);
         if ($onus->isEmpty()) {
             return [0, 0];
@@ -410,6 +411,10 @@ class NmsSync
                     continue;
                 }
 
+                // A new customer needs an area: the ONU's, known once its OLT is mapped.
+                if ($onu->area_id === null) {
+                    continue;
+                }
                 $new[$code] = [
                     'area_id' => $onu->area_id,
                     'customer_code' => mb_substr((string) $code, 0, 50),

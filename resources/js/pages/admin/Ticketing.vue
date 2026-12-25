@@ -20,6 +20,7 @@ interface Run {
     customers_updated: number;
     devices_fetched: number;
     serials_filled: number;
+    customers_added: number;
     error: string | null;
     started_at: string;
     finished_at: string | null;
@@ -202,7 +203,9 @@ const differs = (a: string | null | undefined, b: string | null | undefined) => 
                         <div class="text-base font-semibold">{{ lastSuccess ? formatTime(lastSuccess.started_at) : 'Belum pernah' }}</div>
                         <div v-if="lastSuccess" class="text-xs text-muted-foreground">
                             {{ lastSuccess.mode }} · {{ lastSuccess.fetched }} diambil · {{ lastSuccess.customers_updated }} diperbarui ·
-                            {{ lastSuccess.serials_filled }} SN diisi<template v-if="lastSuccess.by"> · oleh {{ lastSuccess.by }}</template>
+                            {{ lastSuccess.customers_added }} ditambahkan · {{ lastSuccess.serials_filled }} SN diisi<template v-if="lastSuccess.by">
+                                · oleh {{ lastSuccess.by }}</template
+                            >
                         </div>
                     </CardContent></Card
                 >

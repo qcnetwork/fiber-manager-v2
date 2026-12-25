@@ -14,7 +14,7 @@ class TicketingSyncRun extends Model
 
     protected $fillable = [
         'user_id', 'mode', 'started_at', 'finished_at', 'fetched', 'created', 'changed', 'customers_updated',
-        'devices_fetched', 'serials_filled', 'error',
+        'customers_added', 'devices_fetched', 'serials_filled', 'error',
     ];
 
     protected function casts(): array
